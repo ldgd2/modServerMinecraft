@@ -1,0 +1,36 @@
+{
+  "targets": [
+    "swap",
+    "previous"
+  ],
+  "passes": [
+    {
+      "name": "drama_red",
+      "intarget": "minecraft:main",
+      "outtarget": "swap",
+      "uniforms": [
+        {
+          "name": "Intensity",
+          "values": [ 1.0 ]
+        },
+        {
+          "name": "RedThreshold",
+          "values": [ 1.8 ]
+        },
+        {
+          "name": "SaturationBoost",
+          "values": [ 1.2 ]
+        },
+        {
+          "name": "MinRedValue",
+          "values": [ 0.3 ]
+        }
+      ]
+    },
+    {
+      "name": "blit",
+      "intarget": "swap",
+      "outtarget": "minecraft:main"
+    }
+  ]
+}

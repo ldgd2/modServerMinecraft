@@ -1,0 +1,14 @@
+LEEME - Instrucciones para Personalizar el Pack
+
+1. Texturas:
+   - Ve a `assets/minecraft/textures/item/` (tienes que crear estas carpetas si no existen).
+   - Coloca ahí tus imagenes PNG de las skins (ej: `admin_skin_texture_1.png`).
+   - Asegúrate de que el nombre del archivo PNG coincida con lo que dice en el archivo JSON (`admin_skin_1.json`).
+
+2. Modelos:
+   - Ya tienes `carved_pumpkin.json` listo para usar CustomModelData 1, 2 y 3.
+   - Si quieres mas, edita `carved_pumpkin.json` y añade más lineas.
+
+3. Para usar en el juego:
+   - Ponte una calabaza tallada en la cabeza.
+   - Usa el comando: `/give @s carved_pumpkin[custom_model_data=1]`

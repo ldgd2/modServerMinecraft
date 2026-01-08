@@ -1,0 +1,40 @@
+{
+  "targets": [
+    "swap",
+    "previous"
+  ],
+  "passes": [
+    {
+      "name": "vhs",
+      "intarget": "minecraft:main",
+      "outtarget": "swap",
+      "uniforms": [
+        {
+          "name": "Intensity",
+          "values": [ 0.8 ]
+        },
+        {
+          "name": "ScanlineIntensity",
+          "values": [ 0.5 ]
+        },
+        {
+          "name": "NoiseAmount",
+          "values": [ 0.3 ]
+        },
+        {
+          "name": "ChromaticAberration",
+          "values": [ 0.02 ]
+        },
+        {
+          "name": "VignetteStrength",
+          "values": [ 0.6 ]
+        }
+      ]
+    },
+    {
+      "name": "blit",
+      "intarget": "swap",
+      "outtarget": "minecraft:main"
+    }
+  ]
+}

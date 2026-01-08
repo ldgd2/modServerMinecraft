@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "masterbridge",
+  "version": "${version}",
+  "name": "MasterBridge",
+  "description": "Puente Web para Minecraft",
+  "authors": ["TuNombre"],
+  "contact": {
+    "homepage": "https://example.com/",
+    "sources": "https://github.com/username/masterbridge"
+  },
+  "license": "MIT",
+  "icon": "assets/masterbridge/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "com.ldgd2.masterbridge.MasterBridge"
+    ]
+  },
+  "mixins": [
+  ],
+  "depends": {
+    "fabricloader": ">=0.14.21",
+    "minecraft": "~1.21.1",
+    "java": ">=21",
+    "fabric-api": "*"
+  },
+  "suggests": {
+    "another-mod": "*"
+  }
+}
