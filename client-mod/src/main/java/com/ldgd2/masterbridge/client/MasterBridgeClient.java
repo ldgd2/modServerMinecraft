@@ -2,6 +2,7 @@ package com.ldgd2.masterbridge.client;
 
 import net.fabricmc.api.ClientModInitializer;
 import com.ldgd2.masterbridge.client.network.NetworkRegistry;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import com.ldgd2.masterbridge.client.cinematic.ClientCinematicController;
 
 /**

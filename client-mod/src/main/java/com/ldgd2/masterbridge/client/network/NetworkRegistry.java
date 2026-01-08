@@ -33,6 +33,14 @@ public class NetworkRegistry {
             StopCinematicS2CPacket.ID,
             StopCinematicS2CPacket.CODEC
         );
+        PayloadTypeRegistry.playS2C().register(
+            com.ldgd2.masterbridge.network.AdminSkinS2CPacket.ID,
+            com.ldgd2.masterbridge.network.AdminSkinS2CPacket.CODEC
+        );
+        PayloadTypeRegistry.playS2C().register(
+            SkinUpdateS2CPacket.ID,
+            SkinUpdateS2CPacket.CODEC
+        );
 
         // Register S2C packet receivers
         registerS2CReceivers();
@@ -68,6 +76,28 @@ public class NetworkRegistry {
                     System.out.println("[MasterBridge Client] Received Stop Cinematic");
                     ClientCinematicController.getInstance()
                         .stopCinematic();
+                });
+            }
+        );
+
+        // Admin Skin packet
+        ClientPlayNetworking.registerGlobalReceiver(
+            com.ldgd2.masterbridge.network.AdminSkinS2CPacket.ID,
+            (payload, context) -> {
+                context.client().execute(() -> {
+                     com.ldgd2.masterbridge.client.skins.ClientSkinManager.getInstance()
+                        .setSkin(payload.entityId(), payload.skinPath());
+                });
+            }
+        );
+
+        // Skin Update packet
+        ClientPlayNetworking.registerGlobalReceiver(
+            SkinUpdateS2CPacket.ID,
+            (payload, context) -> {
+                context.client().execute(() -> {
+                     com.ldgd2.masterbridge.client.skins.ClientSkinManager.getInstance()
+                        .setSkin(payload.targetPlayer(), payload.texturePath());
                 });
             }
         );

@@ -14,6 +14,7 @@ import org.jetbrains.annotations.NotNull;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.ldgd2.masterbridge.controllers.ChaosController;
+import com.ldgd2.masterbridge.systems.MarketManager;
 
 import io.javalin.Javalin;
 import io.javalin.json.JsonMapper;
@@ -67,8 +68,14 @@ public class MasterBridge implements ModInitializer {
             // Inicializar Sistema de Teletransporte de Eventos
             com.ldgd2.masterbridge.events.EventTeleportManager.init(server);
             
+            // Inicializar Sistema de Sala de Recompensas
+            com.ldgd2.masterbridge.events.LootRoomManager.init();
+            
             // Inicializar NEW Cinematic Controller (Camera System)
             com.ldgd2.masterbridge.cinematic.CinematicController.init(server);
+            
+            // Inicializar Sistema de Mercado
+            MarketManager.init(server);
 
             // Iniciar Servidor Web
             Thread webThread = new Thread(() -> {

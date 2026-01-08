@@ -20,6 +20,7 @@ public class NetworkRegistry {
         // Duplicate removed: PayloadTypeRegistry.playS2C().register(CinematicDataS2CPacket.ID, CinematicDataS2CPacket.CODEC);
         PayloadTypeRegistry.playS2C().register(CinematicStopS2CPacket.ID, CinematicStopS2CPacket.CODEC);
         PayloadTypeRegistry.playS2C().register(SkinUpdateS2CPacket.ID, SkinUpdateS2CPacket.CODEC);
+        PayloadTypeRegistry.playS2C().register(AdminSkinS2CPacket.ID, AdminSkinS2CPacket.CODEC);
 
         // Register C2S packets (Client to Server)
         PayloadTypeRegistry.playC2S().register(HandshakeC2SPacket.ID, HandshakeC2SPacket.CODEC);

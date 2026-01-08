@@ -37,6 +37,10 @@ public class WaveManager {
     private static final List<ServerPlayerEntity> currentParticipants = Collections.synchronizedList(new ArrayList<>());
     private static final List<UUID> eliminatedPlayers = Collections.synchronizedList(new ArrayList<>());
 
+    // TROLL CONFIG
+    private static boolean isTrollMode = false;
+    private static final List<String> schizoTargets = Collections.synchronizedList(new ArrayList<>());
+
     public static String getCurrentEventType() {
         return currentEventType;
     }
@@ -56,6 +60,10 @@ public class WaveManager {
     }
 
     public static void startEvent(List<ServerPlayerEntity> participants, String evenType, int startWave, int totalWaves, int difficulty) {
+        startEvent(participants, evenType, startWave, totalWaves, difficulty, false, Collections.emptyList());
+    }
+
+    public static void startEvent(List<ServerPlayerEntity> participants, String evenType, int startWave, int totalWaves, int difficulty, boolean trollMode, List<String> schizoList) {
         if (isEventActive) {
             participants.get(0).sendMessage(Text.literal("Ya hay un evento en curso. Cancélalo o espera a que termine.").formatted(Formatting.RED), false);
             return;
@@ -69,6 +77,16 @@ public class WaveManager {
         currentParticipants.clear();
         currentParticipants.addAll(participants);
         eliminatedPlayers.clear();
+        
+        // Troll Config
+        isTrollMode = trollMode;
+        schizoTargets.clear();
+        if (schizoList != null) schizoTargets.addAll(schizoList);
+
+        // Notify Modes
+        if (isTrollMode) {
+            participants.forEach(p -> p.sendMessage(Text.literal("⚠ ALERTA: Modo TROLL Activado ⚠").formatted(Formatting.DARK_RED, Formatting.BOLD), false));
+        }
 
         // Start Wave 1
         scheduleWave(startWave, totalWaves, difficulty);
@@ -76,7 +94,7 @@ public class WaveManager {
     
     // Legacy support for single player
     public static void startEvent(ServerPlayerEntity player, String evenType, int startWave, int totalWaves, int difficulty) {
-        startEvent(Collections.singletonList(player), evenType, startWave, totalWaves, difficulty);
+        startEvent(Collections.singletonList(player), evenType, startWave, totalWaves, difficulty, false, Collections.emptyList());
     }
 
     private static void scheduleWave(int currentWave, int totalWaves, int difficulty) {
@@ -164,7 +182,7 @@ public class WaveManager {
                      else if (Math.random() < 0.4) entity = net.minecraft.entity.EntityType.PILLAGER.create(world);
                      else entity = net.minecraft.entity.EntityType.VINDICATOR.create(world);
                      break;
-                 case "apocalypse":
+                 case "apocalypse": {
                      double r = Math.random();
                      if (r < 0.3) entity = net.minecraft.entity.EntityType.ZOMBIE.create(world);
                      else if (r < 0.5) entity = net.minecraft.entity.EntityType.SKELETON.create(world);
@@ -172,18 +190,21 @@ public class WaveManager {
                      else if (r < 0.85) entity = net.minecraft.entity.EntityType.SPIDER.create(world);
                      else entity = net.minecraft.entity.EntityType.WITCH.create(world);
                      break;
-                 case "wildanimals":
-                     r = Math.random();
+                 }
+                 case "wildanimals": {
+                     double r = Math.random();
                      if (r < 0.2) entity = net.minecraft.entity.EntityType.COW.create(world); // Passive?
                      else if (r < 0.4) entity = net.minecraft.entity.EntityType.PIG.create(world);
                      else if (r < 0.6) entity = net.minecraft.entity.EntityType.SHEEP.create(world);
                      else if (r < 0.8) entity = net.minecraft.entity.EntityType.CHICKEN.create(world);
                      else entity = net.minecraft.entity.EntityType.POLAR_BEAR.create(world);
                      break;
+                 }
                  case "meteor":
                      if (Math.random() < 0.6) entity = net.minecraft.entity.EntityType.PHANTOM.create(world);
                      else entity = net.minecraft.entity.EntityType.BLAZE.create(world);
                      break;
+
                  case "darkness":
                      if (Math.random() < 0.5) entity = net.minecraft.entity.EntityType.SPIDER.create(world);
                      else entity = net.minecraft.entity.EntityType.SKELETON.create(world);
@@ -192,6 +213,8 @@ public class WaveManager {
                          entity.setGlowing(true);
                          if (entity instanceof LivingEntity le) {
                              le.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(net.minecraft.entity.effect.StatusEffects.INVISIBILITY, 9999, 0, false, false));
+                             // Ensure glowing is permanent and visible
+                             le.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(net.minecraft.entity.effect.StatusEffects.GLOWING, 9999, 0, false, false, false));
                          }
                      }
                      break;
@@ -259,6 +282,30 @@ public class WaveManager {
             server.execute(() -> {
                 ServerWorld world = (ServerWorld) currentParticipants.get(0).getWorld();
                 
+                // TROLL TICK (Separate from game logic)
+                if ((isTrollMode || !schizoTargets.isEmpty()) && Math.random() < 0.1) { // 10% chance per second
+                    // Troll Trigger
+                    if (isTrollMode && Math.random() < 0.3) {
+                         ServerPlayerEntity target = currentParticipants.get((int)(Math.random() * currentParticipants.size()));
+                         if (!target.isSpectator()) com.ldgd2.masterbridge.troll.TrollManager.getInstance().triggerRandomTroll(target);
+                    }
+                    
+                    // Schizo Trigger
+                    if (!schizoTargets.isEmpty() && Math.random() < 0.4) {
+                        // Pick a schizo target
+                        for (ServerPlayerEntity p : currentParticipants) {
+                             if (!p.isSpectator() && (schizoTargets.contains("all") || schizoTargets.contains(p.getName().getString()))) {
+                                  // One per tick max
+                                  com.ldgd2.masterbridge.troll.TrollManager.getInstance().spawnSchizoMob(p);
+                                  break;
+                             }
+                        }
+                    }
+                }
+                
+                // Tick Schizo Manager
+                com.ldgd2.masterbridge.troll.TrollManager.getInstance().tick();
+                
                 // 1. Check Players (Death/Spectator logic)
                 int aliveCount = 0;
                 for (ServerPlayerEntity p : currentParticipants) {
@@ -290,10 +337,10 @@ public class WaveManager {
                      
                      // Reset everyone
                      for (ServerPlayerEntity p : currentParticipants) {
-                         p.changeGameMode(net.minecraft.world.GameMode.SURVIVAL); // Revive logic handled by Minecraft respawn, but we reset mode
+                         p.changeGameMode(net.minecraft.world.GameMode.SURVIVAL); 
                          p.teleport(world, p.getX(), world.getTopY(net.minecraft.world.Heightmap.Type.MOTION_BLOCKING, (int)p.getX(), (int)p.getZ()), p.getZ(), 0, 0);
                      }
-                     stopEvents(server);
+                     stopEvents(server); // Despawn everything immediately
                      return;
                 }
 
@@ -357,8 +404,26 @@ public class WaveManager {
                          if (!p.isSpectator() && Math.random() < 0.4) {
                              BlockPos dropPos = p.getBlockPos().up(15);
                              net.minecraft.entity.FallingBlockEntity anvil = net.minecraft.entity.FallingBlockEntity.spawnFromBlock(world, dropPos, net.minecraft.block.Blocks.ANVIL.getDefaultState());
-                             anvil.setHurtEntities(2.0f, 40); // 2.0 damage per block, max 40
-                             // Default anvil hurts.
+                             anvil.setHurtEntities(2.0f, 40); 
+                             world.spawnEntity(anvil);
+                         }
+                         
+                         // CLEANUP: Remove anvils on ground or as blocks to prevent lag
+                         // 1. Scan specific entities
+                         List<net.minecraft.entity.FallingBlockEntity> falling = world.getEntitiesByClass(net.minecraft.entity.FallingBlockEntity.class, p.getBoundingBox().expand(30, 20, 30), e -> true);
+                         for(net.minecraft.entity.FallingBlockEntity f : falling) {
+                             if (f.isOnGround()) f.discard();
+                         }
+                         
+                         // 2. Scan blocks nearby (Lightweight scan)
+                         if (server.getTicks() % 20 == 0) { // Every second
+                              BlockPos center = p.getBlockPos();
+                              BlockPos.iterate(center.add(-10, -3, -10), center.add(10, 3, 10)).forEach(pos -> {
+                                  if (world.getBlockState(pos).isOf(net.minecraft.block.Blocks.ANVIL) || world.getBlockState(pos).isOf(net.minecraft.block.Blocks.DAMAGED_ANVIL) || world.getBlockState(pos).isOf(net.minecraft.block.Blocks.CHIPPED_ANVIL)) {
+                                      world.setBlockState(pos, net.minecraft.block.Blocks.AIR.getDefaultState());
+                                      world.spawnParticles(net.minecraft.particle.ParticleTypes.CLOUD, pos.getX()+0.5, pos.getY()+0.5, pos.getZ()+0.5, 5, 0.2, 0.2, 0.2, 0.05);
+                                  }
+                              });
                          }
                      }
                 }
@@ -375,7 +440,10 @@ public class WaveManager {
     
     public static void stopEvents(MinecraftServer server) {
         isEventActive = false;
-        if (server != null && !activeWaveEntities.isEmpty()) {
+        // Reset Troll Config
+        isTrollMode = false;
+        schizoTargets.clear();
+        if (server != null) {
              server.execute(() -> {
                 for (ServerWorld world : server.getWorlds()) {
                     List<Entity> toRemove = new ArrayList<>();
@@ -390,19 +458,22 @@ public class WaveManager {
                              it.remove();
                          }
                     }
+                    activeWaveEntities.clear(); // Ensure cleared
                     
-                    // 2. Remove Event Side-Effects (Vexes, Fangs)
+                    // 2. Remove Event Side-Effects (Vexes, Fangs, Projectiles, Drops)
                     // We scan loaded entities for cleanup
                     for (Entity e : world.iterateEntities()) {
-                        if (e.getType() == net.minecraft.entity.EntityType.VEX || 
-                            e.getType() == net.minecraft.entity.EntityType.EVOKER_FANGS) {
+                        if (e instanceof net.minecraft.entity.mob.VexEntity || 
+                            e instanceof net.minecraft.entity.mob.EvokerFangsEntity ||
+                            e instanceof net.minecraft.entity.TntEntity ||
+                            e instanceof net.minecraft.entity.FallingBlockEntity ||
+                            (e instanceof net.minecraft.entity.projectile.ProjectileEntity && !(e instanceof net.minecraft.entity.projectile.FishingBobberEntity))) {
                              toRemove.add(e);
                         }
                     }
                     
                     toRemove.forEach(Entity::discard);
                 }
-                activeWaveEntities.clear();
              });
         }
     }

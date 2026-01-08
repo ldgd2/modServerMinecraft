@@ -1,101 +1,67 @@
 package com.ldgd2.masterbridge.utils;
 
-import java.util.Random;
-
-import net.minecraft.inventory.Inventory;
+import net.minecraft.enchantment.Enchantments;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.registry.RegistryKeys;
+import net.minecraft.registry.RegistryWrapper;
 import net.minecraft.server.world.ServerWorld;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
 
 public class LootGenerator {
 
     private static final Random random = new Random();
 
-    public static void fillPvPChest(Inventory chestInventory, ServerWorld world) {
-        chestInventory.clear();
-        
-        // Cantidad de items aleatorios (3 a 8)
-        int itemCount = 3 + random.nextInt(6);
-        
-        for (int i = 0; i < itemCount; i++) {
-            int slot = random.nextInt(chestInventory.size());
-            // Evitar sobrescribir si es posible, aunque da igual si sobrescribe
-            chestInventory.setStack(slot, getRandomPvPItem(world));
-        }
+    public enum Tier {
+        TIER_1, // Iron / Chain
+        TIER_2, // Diamond
+        TIER_3, // Netherite / Enchanted
+        OP      // God items
     }
 
-    private static ItemStack getRandomPvPItem(ServerWorld world) {
-        int roll = random.nextInt(100);
+    public static List<ItemStack> getCombatGear(Tier tier, ServerWorld world) {
+        List<ItemStack> gear = new ArrayList<>();
+        RegistryWrapper.Impl<net.minecraft.enchantment.Enchantment> enchantmentRegistry = world.getRegistryManager().getWrapperOrThrow(RegistryKeys.ENCHANTMENT);
 
-        // 1. ARMADURAS (30%)
-        if (roll < 30) {
-            return getRandomArmor();
-        } 
-        // 2. ARMAS (25%)
-        else if (roll < 55) {
-            return getRandomWeapon();
+        switch (tier) {
+            case TIER_1 -> {
+                gear.add(new ItemStack(Items.IRON_SWORD));
+                gear.add(new ItemStack(Items.IRON_HELMET));
+                gear.add(new ItemStack(Items.IRON_CHESTPLATE));
+                gear.add(new ItemStack(Items.IRON_LEGGINGS));
+                gear.add(new ItemStack(Items.IRON_BOOTS));
+                gear.add(new ItemStack(Items.SHIELD));
+                gear.add(new ItemStack(Items.COOKED_BEEF, 16));
+                gear.add(new ItemStack(Items.BOW));
+                gear.add(new ItemStack(Items.ARROW, 32));
+            }
+            case TIER_2 -> {
+                gear.add(new ItemStack(Items.DIAMOND_SWORD));
+                gear.add(new ItemStack(Items.DIAMOND_HELMET));
+                gear.add(new ItemStack(Items.DIAMOND_CHESTPLATE));
+                gear.add(new ItemStack(Items.DIAMOND_LEGGINGS));
+                gear.add(new ItemStack(Items.DIAMOND_BOOTS));
+                gear.add(new ItemStack(Items.SHIELD));
+                gear.add(new ItemStack(Items.GOLDEN_APPLE, 5));
+                gear.add(new ItemStack(Items.COOKED_BEEF, 32));
+            }
+            case TIER_3 -> {
+                ItemStack sword = new ItemStack(Items.NETHERITE_SWORD);
+                // Simple enchant logic (requires registry access in 1.21, simplifying for now or omitting)
+                // sword.addEnchantment(...); 
+                gear.add(sword);
+                gear.add(new ItemStack(Items.NETHERITE_HELMET));
+                gear.add(new ItemStack(Items.NETHERITE_CHESTPLATE));
+                gear.add(new ItemStack(Items.NETHERITE_LEGGINGS));
+                gear.add(new ItemStack(Items.NETHERITE_BOOTS));
+                gear.add(new ItemStack(Items.GOLDEN_APPLE, 16));
+                gear.add(new ItemStack(Items.TOTEM_OF_UNDYING));
+            }
         }
-        // 3. CONSUMIBLES (30%)
-        else if (roll < 85) {
-            return getRandomConsumable(world);
-        }
-        // 4. BLOQUES/VARIOS (15%)
-        else {
-            return getRandomUtility();
-        }
-    }
-
-    private static ItemStack getRandomArmor() {
-        ItemStack[] armors = {
-            new ItemStack(Items.IRON_HELMET), new ItemStack(Items.IRON_CHESTPLATE),
-            new ItemStack(Items.DIAMOND_BOOTS), new ItemStack(Items.GOLDEN_LEGGINGS),
-            new ItemStack(Items.CHAINMAIL_CHESTPLATE), new ItemStack(Items.NETHERITE_HELMET), // Raro
-            new ItemStack(Items.LEATHER_BOOTS)
-        };
-        return armors[random.nextInt(armors.length)];
-    }
-
-    private static ItemStack getRandomWeapon() {
-        ItemStack[] weapons = {
-            new ItemStack(Items.IRON_SWORD), new ItemStack(Items.STONE_AXE),
-            new ItemStack(Items.BOW), new ItemStack(Items.CROSSBOW),
-            new ItemStack(Items.DIAMOND_SWORD), new ItemStack(Items.WOODEN_SWORD),
-            new ItemStack(Items.TRIDENT), new ItemStack(Items.SHIELD) 
-        };
-        ItemStack weapon = weapons[random.nextInt(weapons.length)];
-        
-        // Munición si es arco
-        if (weapon.getItem() == Items.BOW || weapon.getItem() == Items.CROSSBOW) {
-            // Nota: Este método devuelve solo 1 item, así que la flecha tendría que salir en otro slot
-            // O podríamos devolver el arco aquí y confiar en que el jugador tenga suerte y encuentre flechas
-            // Para simplificar, devolvemos el arma tal cual.
-        }
-        return weapon;
-    }
-
-    private static ItemStack getRandomConsumable(ServerWorld world) {
-        int r = random.nextInt(10);
-        if (r < 3) return new ItemStack(Items.COOKED_BEEF, 1 + random.nextInt(3));
-        if (r < 6) return new ItemStack(Items.GOLDEN_APPLE, 1);
-        if (r < 8) {
-             // Pociones
-             ItemStack potion = new ItemStack(Items.SPLASH_POTION);
-             // Simplificado, crear pociones correctamente es complejo en 1.21 con DataComponents
-             // Usaremos items simples por ahora para evitar errores de compilación complejos
-             return new ItemStack(Items.EXPERIENCE_BOTTLE, 2); 
-        }
-        return new ItemStack(Items.ENDER_PEARL, 1);
-    }
-
-    private static ItemStack getRandomUtility() { // "Cosas pedorras" o bloques
-        ItemStack[] utils = {
-            new ItemStack(Items.COBBLESTONE, 16),
-            new ItemStack(Items.OAK_PLANKS, 16),
-            new ItemStack(Items.WATER_BUCKET),
-            new ItemStack(Items.LAVA_BUCKET),
-            new ItemStack(Items.COBWEB, 2),
-            new ItemStack(Items.TNT, 1)
-        };
-        return utils[random.nextInt(utils.length)];
+        return gear;
     }
 }

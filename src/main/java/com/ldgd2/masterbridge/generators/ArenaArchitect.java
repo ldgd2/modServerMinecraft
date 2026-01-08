@@ -1,6 +1,7 @@
 package com.ldgd2.masterbridge.generators;
 
 import com.ldgd2.masterbridge.utils.LootGenerator;
+import com.ldgd2.masterbridge.utils.LootGenerator.Tier;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
@@ -82,20 +83,22 @@ public class ArenaArchitect {
     public static void spawnLootChest(ServerWorld world, BlockPos pos) {
         world.setBlockState(pos, Blocks.CHEST.getDefaultState());
         BlockEntity be = world.getBlockEntity(pos);
-        if (be instanceof ChestBlockEntity chest) {
-            LootGenerator.fillPvPChest(chest, world);
+        if (be instanceof net.minecraft.block.entity.LootableContainerBlockEntity container) {
+            java.util.List<net.minecraft.item.ItemStack> gear = LootGenerator.getCombatGear(Tier.TIER_1, world);
+            for(int i=0; i<gear.size() && i<container.size(); i++) container.setStack(i, gear.get(i));
         }
     }
 
     public static void spawnSuppliesChest(ServerWorld world, BlockPos pos) {
         world.setBlockState(pos, Blocks.CHEST.getDefaultState());
         BlockEntity be = world.getBlockEntity(pos);
-        if (be instanceof ChestBlockEntity chest) {
+        if (be instanceof net.minecraft.block.entity.LootableContainerBlockEntity container) {
              // Fill with generic supplies (Food, Iron Armor, Potions)
              // We can use LootGenerator or manual here.
              // Let's rely on LootGenerator.fillPvPChest for now but maybe less overpowered?
              // User said: "armaduras, herramientas, pociones, comida... es aleatorio"
-             LootGenerator.fillPvPChest(chest, world); 
+             java.util.List<net.minecraft.item.ItemStack> gear = LootGenerator.getCombatGear(Tier.TIER_2, world);
+             for(int i=0; i<gear.size() && i<container.size(); i++) container.setStack(i, gear.get(i));
         }
     }
 

@@ -30,8 +30,9 @@ public record StartCinematicS2CPacket(CinematicPath path) implements CustomPaylo
     public static StartCinematicS2CPacket read(PacketByteBuf buf) {
         // Read path metadata
         String name = buf.readString();
-        int keyframeCount = buf.readInt();
+        // Server writes: name, loop, size (see CinematicDataS2CPacket.writePath)
         boolean loop = buf.readBoolean();
+        int keyframeCount = buf.readInt();
         
         // Read keyframes
         List<Keyframe> keyframes = new ArrayList<>();
@@ -70,8 +71,11 @@ public record StartCinematicS2CPacket(CinematicPath path) implements CustomPaylo
                 
                 shader = new ShaderConfig(shaderName, intensity, uniforms);
             }
+
+            // Consume effect count (Server writes int 0)
+            int effectCount = buf.readInt();
             
-            // Create keyframe (no effects on client side)
+            // Create keyframe (no effects on client side yet)
             Keyframe kf = new Keyframe(
                 x, y, z,
                 yaw, pitch, roll,

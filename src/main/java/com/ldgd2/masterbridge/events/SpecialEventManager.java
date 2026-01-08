@@ -16,6 +16,7 @@ import net.minecraft.world.GameRules;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import com.ldgd2.masterbridge.cinematic.CinematicScenes;
 
 public class SpecialEventManager {
 
@@ -27,7 +28,7 @@ public class SpecialEventManager {
     }
 
     // --- CORE EVENT LOGIC ---
-    public static void startAdminAbuseEvent(ServerPlayerEntity admin, List<ServerPlayerEntity> participants, List<ServerPlayerEntity> fighters, String modeArg) {
+    public static void startAdminAbuseEvent(ServerPlayerEntity admin, List<ServerPlayerEntity> participants, List<ServerPlayerEntity> fighters, String modeArg, boolean trollMode, List<String> schizoTargets) {
         if (active.get()) {
             admin.sendMessage(Text.literal("Ya hay un evento activo.").formatted(Formatting.RED), false);
             return;
@@ -90,65 +91,112 @@ public class SpecialEventManager {
 
         if (generous && !"pvp".equalsIgnoreCase(modeArg)) {
              broadcastToArena(participants, "✨ ¡SUERTE! El Admin se siente generoso.");
-             startLootRoomPhase(world, arenaPos, participants, fighters, modeArg, admin);
+             // startLootRoomPhase(world, arenaPos, participants, fighters, modeArg, admin); // OLD
         } else {
              if (!"pvp".equalsIgnoreCase(modeArg)) broadcastToArena(participants, "🔥 ¡MALA SUERTE! A pelear con lo que tengan.");
-             startCinematicPhase(world, arenaPos, participants, fighters, modeArg, admin);
+             // startCinematicPhase(world, arenaPos, participants, fighters, modeArg, admin); // OLD
+        }
+        
+        // NEW FLOW: Intro -> Prep Room -> Combat
+        BlockPos prepRoomPos = arenaPos.add(100, 0, 0);
+        
+        // Define Prep Room Step
+        Runnable startPrep = () -> {
+             com.ldgd2.masterbridge.events.LootRoomManager.generatePreparationRoom(world, prepRoomPos, fighters, () -> {
+                  // On All Ready -> Start Cinematic/Combat (Round 1)
+                  startCinematicPhase(world, arenaPos, participants, fighters, modeArg, admin, trollMode, schizoTargets);
+             });
+        };
+
+        // Play Admin Intro First
+        com.ldgd2.masterbridge.cinematic.CinematicScenes.playAdminAbuseIntro(admin, participants, arenaPos, startPrep);
+    }
+
+    // startLootRoomPhase REMOVED/DEPRECATED
+    // private static void startLootRoomPhase(...) { ... }
+
+    private static void startCinematicPhase(ServerWorld world, BlockPos arenaPos, List<ServerPlayerEntity> participants, List<ServerPlayerEntity> fighters, String modeArg, ServerPlayerEntity admin, boolean trollMode, List<String> schizoTargets) {
+         fighters.forEach(f -> f.teleport(world, arenaPos.getX(), arenaPos.getY()+1, arenaPos.getZ(), 0, 0));
+        
+        // ROUND 1 LOGIC / PvE
+        if (!"pvp".equalsIgnoreCase(modeArg)) {
+            // Spawn Enemies
+            List<net.minecraft.entity.Entity> enemies = new ArrayList<>();
+            for(int i=0; i<3; i++) {
+                net.minecraft.entity.mob.ZombieEntity zombie = net.minecraft.entity.EntityType.ZOMBIE.create(world);
+                zombie.refreshPositionAndAngles(arenaPos.getX() + 5 + i, arenaPos.getY()+1, arenaPos.getZ() + 5 + i, 0, 0);
+                world.spawnEntity(zombie);
+                enemies.add(zombie);
+            }
+            
+            // SLOW MOTION (SELECTIVE) & INTRO
+            final List<net.minecraft.entity.Entity> finalEnemies = enemies;
+            world.getServer().execute(() -> {
+                 // Apply Slowness to Players and Mobs
+                 net.minecraft.entity.effect.StatusEffectInstance slow = new net.minecraft.entity.effect.StatusEffectInstance(net.minecraft.entity.effect.StatusEffects.SLOWNESS, 80, 4, false, false, false);
+                 net.minecraft.entity.effect.StatusEffectInstance fatigue = new net.minecraft.entity.effect.StatusEffectInstance(net.minecraft.entity.effect.StatusEffects.MINING_FATIGUE, 80, 4, false, false, false);
+                 
+                 for(net.minecraft.entity.Entity e : finalEnemies) {
+                     if(e instanceof net.minecraft.entity.LivingEntity le) {
+                         le.addStatusEffect(slow);
+                         le.addStatusEffect(fatigue);
+                     }
+                 }
+                 for(ServerPlayerEntity p : participants) {
+                     p.addStatusEffect(slow);
+                 }
+            });
+            
+            // Cinematic Cam for all
+            participants.forEach(p -> {
+                 // Trigger Client Cinematic (Static Point looking at enemies)
+                 // For now, simpler: Just text and slowmo
+                 p.sendMessage(Text.literal("🎥 ENFOQUE ENEMIGO").formatted(Formatting.GRAY, Formatting.ITALIC), true);
+            });
+            
+            new Thread(() -> {
+                try {
+                    // Show "RONDA 1" during slowmo
+                    world.getServer().execute(() -> {
+                        participants.forEach(p -> {
+                            p.networkHandler.sendPacket(new net.minecraft.network.packet.s2c.play.TitleS2CPacket(Text.literal("RONDA 1").formatted(Formatting.RED, Formatting.BOLD)));
+                            p.networkHandler.sendPacket(new net.minecraft.network.packet.s2c.play.SubtitleS2CPacket(Text.literal("Prepara tu arma...").formatted(Formatting.YELLOW)));
+                        });
+                    });
+                    
+                    Thread.sleep(3000); // 3 seconds Real Time
+                    
+                    // Resume Normal Speed (Effects wear off or we clear them)
+                    world.getServer().execute(() -> {
+                         // Clear effects explicitly ensuring clean state
+                         for(net.minecraft.entity.Entity e : finalEnemies) {
+                             if(e instanceof net.minecraft.entity.LivingEntity le) {
+                                 le.removeStatusEffect(net.minecraft.entity.effect.StatusEffects.SLOWNESS);
+                                 le.removeStatusEffect(net.minecraft.entity.effect.StatusEffects.MINING_FATIGUE);
+                             }
+                         }
+                         participants.forEach(p -> {
+                            p.removeStatusEffect(net.minecraft.entity.effect.StatusEffects.SLOWNESS);
+                            p.networkHandler.sendPacket(new net.minecraft.network.packet.s2c.play.TitleS2CPacket(Text.literal("¡A PELEAR!").formatted(Formatting.GOLD, Formatting.BOLD)));
+                            p.networkHandler.sendPacket(new net.minecraft.network.packet.s2c.play.ClearTitleS2CPacket(false));
+                         });
+                         startCombatPhase(world, arenaPos, participants, fighters, modeArg, admin, trollMode, schizoTargets);
+                    });
+                    
+                } catch (Exception e) {}
+            }).start();
+            
+        } else {
+            // PvP Simple Intro
+            participants.forEach(p -> {
+                 p.networkHandler.sendPacket(new net.minecraft.network.packet.s2c.play.TitleS2CPacket(Text.literal("PVP").formatted(Formatting.DARK_RED, Formatting.BOLD)));
+                 p.sendMessage(Text.literal("¡A PELEAR!").formatted(Formatting.RED, Formatting.BOLD), false);
+            });
+             startCombatPhase(world, arenaPos, participants, fighters, modeArg, admin, trollMode, schizoTargets);
         }
     }
 
-    private static void startLootRoomPhase(ServerWorld world, BlockPos arenaPos, List<ServerPlayerEntity> participants, List<ServerPlayerEntity> fighters, String modeArg, ServerPlayerEntity admin) {
-        BlockPos lootRoomPos = arenaPos.add(50, 0, 0); // Side room
-        ArenaArchitect.buildSuppliesRoom(world, lootRoomPos);
-        
-        fighters.forEach(f -> {
-            f.teleport(world, lootRoomPos.getX(), lootRoomPos.getY() + 1, lootRoomPos.getZ(), 0, 0);
-            f.changeGameMode(GameMode.ADVENTURE);
-            f.sendMessage(Text.literal("🎁 Tienes 30 segundos. Pisa el VERDE para ir a la arena.").formatted(Formatting.GREEN), false);
-        });
-
-        // Monitor Trigger
-        new Thread(() -> {
-            long start = System.currentTimeMillis();
-            boolean allReady = false;
-            while (!allReady && System.currentTimeMillis() - start < 45000 && active.get()) { // 45s max
-                try { Thread.sleep(500); } catch (InterruptedException e) {}
-                
-                final boolean[] someoneReady = {false};
-                world.getServer().execute(() -> {
-                    for (ServerPlayerEntity f : fighters) {
-                        if (world.getBlockState(f.getBlockPos().down()).getBlock() == net.minecraft.block.Blocks.LIME_CONCRETE) {
-                            f.sendMessage(Text.literal("✔ ¡Estás listo!").formatted(Formatting.GREEN), true);
-                            someoneReady[0] = true; 
-                        }
-                    }
-                });
-                
-                if (someoneReady[0]) {
-                    try { Thread.sleep(3000); } catch (Exception e){}
-                    allReady = true;
-                }
-            }
-            
-            if (!active.get()) return;
-
-            // Cleanup & Go
-             world.getServer().execute(() -> {
-                 ArenaArchitect.clearArena(world, lootRoomPos, 5); // Clean room
-                 startCinematicPhase(world, arenaPos, participants, fighters, modeArg, admin);
-             });
-        }).start();
-    }
-
-    private static void startCinematicPhase(ServerWorld world, BlockPos arenaPos, List<ServerPlayerEntity> participants, List<ServerPlayerEntity> fighters, String modeArg, ServerPlayerEntity admin) {
-         fighters.forEach(f -> f.teleport(world, arenaPos.getX(), arenaPos.getY()+1, arenaPos.getZ(), 0, 0));
-        
-         com.ldgd2.masterbridge.controllers.CinematicDirector.playAdminAbuseIntro(admin, fighters, arenaPos, () -> {
-             startCombatPhase(world, arenaPos, fighters, modeArg, admin);
-         });
-    }
-
-    private static void startCombatPhase(ServerWorld world, BlockPos arenaPos, List<ServerPlayerEntity> fighters, String modeArg, ServerPlayerEntity admin) {
+    private static void startCombatPhase(ServerWorld world, BlockPos arenaPos, List<ServerPlayerEntity> allParticipants, List<ServerPlayerEntity> fighters, String modeArg, ServerPlayerEntity admin, boolean trollMode, List<String> schizoTargets) {
         // Mover Luchadores a la Arena Realmente (Post-Cinematica)
         fighters.forEach(f -> {
             f.changeGameMode(GameMode.ADVENTURE);
@@ -159,16 +207,16 @@ public class SpecialEventManager {
 
         // 3. Lógica del Modo
         if ("pvp".equalsIgnoreCase(modeArg)) {
-            startPvPMode(world, arenaPos, fighters, admin);
+            startPvPMode(world, arenaPos, allParticipants, fighters, admin, trollMode, schizoTargets);
         } else {
             // Asumir PvE (Waves)
             int waves = 5;
             try { waves = Integer.parseInt(modeArg); } catch (NumberFormatException e) { waves = 5; } // Default 5 oleadas
-            startPvEMode(world, arenaPos, fighters, waves, admin);
+            startPvEMode(world, arenaPos, fighters, waves, admin, trollMode, schizoTargets);
         }
     }
 
-    private static void startPvPMode(ServerWorld world, BlockPos center, List<ServerPlayerEntity> fighters, ServerPlayerEntity admin) {
+    private static void startPvPMode(ServerWorld world, BlockPos center, List<ServerPlayerEntity> allParticipants, List<ServerPlayerEntity> fighters, ServerPlayerEntity admin, boolean trollMode, List<String> schizoTargets) {
         // A. Preparar Inventarios y Cofres
         fighters.forEach(f -> {
             InventoryManager.saveAndClearInventory(f);
@@ -204,19 +252,46 @@ public class SpecialEventManager {
                 });
                 
                 // Monitorizacíon simple de fin de juego (Polling)
-                monitorPvPEnd(world, fighters);
+                monitorPvPEnd(world, allParticipants, fighters, trollMode, schizoTargets);
                 
             } catch (InterruptedException e) {}
         }).start();
     }
 
-    private static void monitorPvPEnd(ServerWorld world, List<ServerPlayerEntity> fighters) {
+    private static void monitorPvPEnd(ServerWorld world, List<ServerPlayerEntity> allParticipants, List<ServerPlayerEntity> fighters, boolean trollMode, List<String> schizoTargets) {
          new Thread(() -> {
             boolean fighting = true;
             while(fighting) {
                 try { Thread.sleep(1000); } catch (Exception e) {}
                 
                 if (!active.get()) return;
+                
+                // TROLL TICK (Added for PvP)
+                if ((trollMode || (schizoTargets != null && !schizoTargets.isEmpty())) && Math.random() < 0.1) {
+                     world.getServer().execute(() -> {
+                        // Troll
+                        if (trollMode && Math.random() < 0.3) {
+                             // Only target fighters who are alive
+                             List<ServerPlayerEntity> targets = fighters.stream().filter(p -> p.isAlive() && !p.isSpectator()).toList();
+                             if (!targets.isEmpty()) {
+                                 ServerPlayerEntity target = targets.get((int)(Math.random() * targets.size()));
+                                 com.ldgd2.masterbridge.troll.TrollManager.getInstance().triggerRandomTroll(target);
+                             }
+                        }
+                        // Schizo
+                        if (schizoTargets != null && !schizoTargets.isEmpty() && Math.random() < 0.4) {
+                             List<ServerPlayerEntity> targets = fighters.stream().filter(p -> p.isAlive() && !p.isSpectator()).toList();
+                             for (ServerPlayerEntity p : targets) {
+                                  if (schizoTargets.contains("all") || schizoTargets.contains(p.getName().getString())) {
+                                       com.ldgd2.masterbridge.troll.TrollManager.getInstance().spawnSchizoMob(p);
+                                       break; 
+                                  }
+                             }
+                        }
+                     });
+                     // Tick Manager
+                     world.getServer().execute(() -> com.ldgd2.masterbridge.troll.TrollManager.getInstance().tick());
+                }
 
                 // Enforce Spectator for Dead Players
                 world.getServer().execute(() -> {
@@ -237,23 +312,34 @@ public class SpecialEventManager {
                         String winMsg = (winner != null) ? "¡GANADOR: " + winner.getName().getString() + "!" : "¡EMPATE!";
                         world.getServer().getPlayerManager().broadcast(Text.literal("🏆 " + winMsg).formatted(Formatting.GOLD, Formatting.BOLD), false);
                         
-                        // Premios
+                        // Premios y Loot Room
                         if (winner != null) {
                              com.ldgd2.masterbridge.utils.RewardManager.generateRewardsForGroup(world, List.of(winner));
+                             
+                             // Send Winner to Loot Room
+                             com.ldgd2.masterbridge.events.LootRoomManager.generateAndTeleport(world, lastArenaCenter, List.of(winner), () -> {
+                                 cleanupArena(world);
+                             });
+                             
+                             // Handle Losers AND Spectators (Everyone except winner)
+                             List<ServerPlayerEntity> others = new ArrayList<>(allParticipants);
+                             others.remove(winner);
+                             endEvent(world, others, true);
+                             
+                        } else {
+                             // Tie or everyone died, reset all
+                             endEvent(world, allParticipants, true);
                         }
-                        
-                        // Restaurar
-                        endEvent(world, fighters, true);
                     });
                 }
             }
          }).start();
     }
 
-    private static void startPvEMode(ServerWorld world, BlockPos center, List<ServerPlayerEntity> fighters, int waves, ServerPlayerEntity admin) {
+    private static void startPvEMode(ServerWorld world, BlockPos center, List<ServerPlayerEntity> fighters, int waves, ServerPlayerEntity admin, boolean trollMode, List<String> schizoTargets) {
         broadcastToArena(fighters, "🛡 MODO OLEADAS: Sobrevivan a " + waves + " rondas.");
         world.getServer().execute(() -> {
-             com.ldgd2.masterbridge.events.WaveManager.startEvent(fighters, "admin_pve", 1, waves, 5);
+             com.ldgd2.masterbridge.events.WaveManager.startEvent(fighters, "admin_pve", 1, waves, 5, trollMode, schizoTargets);
         });
     }
     
@@ -325,10 +411,10 @@ public class SpecialEventManager {
     // --- LEGACY/COMPATIBILITY METHODS ---
     public static void scareAdminColiseum(ServerPlayerEntity player) {
         // Mapping simple for legacy calls
-        startAdminAbuseEvent(player, List.of(player), List.of(player), "5");
+        startAdminAbuseEvent(player, List.of(player), List.of(player), "5", false, java.util.Collections.emptyList());
     }
     public static void scareUltimateAuraColiseum(ServerPlayerEntity player) {
         // Mapping simple
-        startAdminAbuseEvent(player, List.of(player), List.of(player), "pvp");
+        startAdminAbuseEvent(player, List.of(player), List.of(player), "pvp", false, java.util.Collections.emptyList());
     }
 }

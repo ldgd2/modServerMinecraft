@@ -1,6 +1,6 @@
 package com.ldgd2.masterbridge.client.mixin;
 
-import com.ldgd2.masterbridge.client.rendering.ClientSkinManager;
+import com.ldgd2.masterbridge.client.skins.ClientSkinManager;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.util.Identifier;
 import org.spongepowered.asm.mixin.Mixin;
@@ -14,7 +14,7 @@ public class AbstractClientPlayerMixin {
     @Inject(method = "getSkinTexture", at = @At("HEAD"), cancellable = true)
     private void onGetSkinTexture(CallbackInfoReturnable<Identifier> cir) {
         AbstractClientPlayerEntity player = (AbstractClientPlayerEntity) (Object) this;
-        Identifier customSkin = ClientSkinManager.getInstance().getSkinOverride(player.getUuid());
+        Identifier customSkin = ClientSkinManager.getInstance().getSkin(player.getUuid());
         
         if (customSkin != null) {
             cir.setReturnValue(customSkin);

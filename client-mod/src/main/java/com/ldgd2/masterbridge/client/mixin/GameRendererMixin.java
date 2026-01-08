@@ -48,5 +48,13 @@ public class GameRendererMixin {
             // Apply roll rotation around Z-axis
             matrices.multiply(new Quaternionf().rotationZ((float) Math.toRadians(roll)));
         }
+        }
+
+    @Inject(method = "render", at = @At("RETURN"))
+    private void renderCinematicShader(net.minecraft.client.render.RenderTickCounter tickCounter, boolean tick, CallbackInfo ci) {
+        var controller = ClientCinematicController.getInstance();
+        if (controller.hasActiveCinematic()) {
+             com.ldgd2.masterbridge.client.rendering.ShaderRenderer.getInstance().render(tickCounter.getTickDelta(true));
+        }
     }
 }

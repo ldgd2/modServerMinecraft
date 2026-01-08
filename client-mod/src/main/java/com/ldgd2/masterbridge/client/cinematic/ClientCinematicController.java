@@ -63,7 +63,7 @@ public class ClientCinematicController {
             camera.restoreControl();
             
             // Clear shader if any
-            // TODO: ShaderManager.clearShader();
+            com.ldgd2.masterbridge.client.rendering.ShaderRenderer.getInstance().removeShader();
             
             activeCinematic = null;
             inCinematic = false;
@@ -91,7 +91,7 @@ public class ClientCinematicController {
         // Update shader if changed
         var currentShader = activeCinematic.getCurrentShader();
         if (currentShader != null) {
-            // TODO: ShaderManager.applyShader(currentShader);
+            com.ldgd2.masterbridge.client.rendering.ShaderRenderer.getInstance().applyShader(currentShader);
         }
     }
     
