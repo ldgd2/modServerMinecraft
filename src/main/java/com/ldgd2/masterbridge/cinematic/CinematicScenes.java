@@ -1,20 +1,31 @@
 package com.ldgd2.masterbridge.cinematic;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
+
 import com.ldgd2.masterbridge.controllers.CinematicDirector;
 import com.ldgd2.masterbridge.events.WaveManager;
+
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.mob.*;
-import net.minecraft.entity.passive.*;
+import net.minecraft.entity.mob.BlazeEntity;
+import net.minecraft.entity.mob.WardenEntity;
+import net.minecraft.entity.mob.ZombieEntity;
+import net.minecraft.entity.passive.CowEntity;
+import net.minecraft.entity.passive.VillagerEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.network.packet.s2c.play.SubtitleS2CPacket;
 import net.minecraft.network.packet.s2c.play.TitleS2CPacket;
+import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvent;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
@@ -22,234 +33,216 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.GameMode;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Set;
-import java.util.Collections;
-
 public class CinematicScenes {
 
     private static boolean currentTrollMode = false;
     private static List<String> currentSchizoTargets = Collections.emptyList();
 
-    public static void playScene(String type, ServerPlayerEntity player, int difficulty, int waves, boolean trollMode, List<String> schizoTargets) {
+    public static void playScene(String type, List<ServerPlayerEntity> participants, int difficulty, int waves, boolean trollMode, List<String> schizoTargets) {
         currentTrollMode = trollMode;
         currentSchizoTargets = schizoTargets != null ? schizoTargets : Collections.emptyList();
+        
+        if (participants == null || participants.isEmpty()) return;
+        ServerPlayerEntity host = participants.get(0); // For error reporting
+
         try {
             switch (type.toLowerCase()) {
                 case "invasion":
-                    sceneInvasion(player, difficulty, waves);
+                    sceneInvasion(participants, difficulty, waves);
                     break;
                 case "apocalypse":
-                    sceneApocalypse(player, difficulty, waves);
+                    sceneApocalypse(participants, difficulty, waves);
                     break;
                 case "wildanimals":
                 case "animalessalvajes":
                 case "animal":
-                    sceneWildAnimal(player, difficulty, waves);
+                    sceneWildAnimal(participants, difficulty, waves);
                     break;
                 case "meteor":
-                    sceneMeteor(player, difficulty, waves);
+                    sceneMeteor(participants, difficulty, waves);
                     break;
                 case "darkness":
-                    sceneDarkness(player, difficulty, waves);
+                    sceneDarkness(participants, difficulty, waves);
                     break;
                 case "chicken":
-                    sceneChicken(player, difficulty, waves);
+                    sceneChicken(participants, difficulty, waves);
                     break;
                 case "anvil":
-                    sceneAnvil(player, difficulty, waves);
+                    sceneAnvil(participants, difficulty, waves);
                     break;
                 default:
-                    player.sendMessage(Text.literal("Cinemática no encontrada: " + type).formatted(Formatting.RED), false);
+                    host.sendMessage(Text.literal("Cinemática no encontrada: " + type).formatted(Formatting.RED), false);
                     CinematicDirector.finishCinematic();
             }
         } catch (Exception e) {
             e.printStackTrace();
-            CinematicDirector.stopCurrentEvent(player);
+            CinematicDirector.stopCurrentEvent(host);
         }
     }
 
+    private static void playDisturbedSound(List<ServerPlayerEntity> players, SoundEvent sound, float volume, float pitch) {
+        for(ServerPlayerEntity p : players) p.playSound(sound, volume, pitch);
+    }
+    
+    private static void playSound(List<ServerPlayerEntity> players, SoundEvent sound, float volume, float pitch) {
+        for(ServerPlayerEntity p : players) p.playSound(sound, volume, pitch);
+    }
 
-    // --- PLAYER CLONE HELPER ---
-    private static void spawnPlayerClone(ServerWorld world, ServerPlayerEntity player, List<LivingEntity> actors) {
-        ZombieEntity clone = EntityType.ZOMBIE.create(world);
-        if (clone != null) {
-            clone.refreshPositionAndAngles(player.getX(), player.getY(), player.getZ(), player.getYaw(), player.getPitch());
-            clone.setAiDisabled(true);
-            clone.setSilent(true);
-            clone.setInvulnerable(true);
-            clone.setPersistent();
-            
-            clone.equipStack(net.minecraft.entity.EquipmentSlot.MAINHAND, player.getMainHandStack().copy());
-            clone.equipStack(net.minecraft.entity.EquipmentSlot.OFFHAND, player.getOffHandStack().copy());
-            clone.equipStack(net.minecraft.entity.EquipmentSlot.HEAD, player.getEquippedStack(net.minecraft.entity.EquipmentSlot.HEAD).copy());
-            clone.equipStack(net.minecraft.entity.EquipmentSlot.CHEST, player.getEquippedStack(net.minecraft.entity.EquipmentSlot.CHEST).copy());
-            clone.equipStack(net.minecraft.entity.EquipmentSlot.LEGS, player.getEquippedStack(net.minecraft.entity.EquipmentSlot.LEGS).copy());
-            clone.equipStack(net.minecraft.entity.EquipmentSlot.FEET, player.getEquippedStack(net.minecraft.entity.EquipmentSlot.FEET).copy());
-            
-            clone.setCustomName(player.getName());
-            clone.setCustomNameVisible(true);
-            
-            world.spawnEntity(clone);
-            actors.add(clone);
-            
-            String textureRef = "player:" + player.getName().getString(); 
-            com.ldgd2.masterbridge.network.NetworkRegistry.sendToPlayer(player, new com.ldgd2.masterbridge.network.SkinUpdateS2CPacket(clone.getUuid(), textureRef));
+    private static void playSound(List<ServerPlayerEntity> players, RegistryEntry<SoundEvent> soundEntry, float volume, float pitch) {
+        for(ServerPlayerEntity p : players) p.playSound(soundEntry.value(), volume, pitch);
+    }
+
+
+    // --- HELPER: Spawn Player Clone that Animates ---
+    private static void spawnPlayerClones(ServerWorld world, List<ServerPlayerEntity> players, List<LivingEntity> actors) {
+        for(ServerPlayerEntity player : players) {
+            spawnSingleClone(world, player, actors);
         }
+    }
+
+    private static void spawnSingleClone(ServerWorld world, ServerPlayerEntity player, List<LivingEntity> actors) {
+        // Create a "fake" player using a Zombie/Skeleton with player head + armor
+        // Why? Creating an actual ServerPlayerEntity copy is complex (Network checks).
+        // Using a Humanoid mob is easier for cinematics.
+        
+        net.minecraft.entity.mob.ZombieEntity clone = new net.minecraft.entity.mob.ZombieEntity(EntityType.ZOMBIE, world);
+        clone.setCustomName(player.getName());
+        clone.setCustomNameVisible(true);
+        clone.setBaby(false);
+        clone.setAiDisabled(true); // We will animate manually
+        clone.setSilent(true);
+        
+        // Equipment
+        clone.equipStack(net.minecraft.entity.EquipmentSlot.HEAD, player.getEquippedStack(net.minecraft.entity.EquipmentSlot.HEAD));
+        clone.equipStack(net.minecraft.entity.EquipmentSlot.CHEST, player.getEquippedStack(net.minecraft.entity.EquipmentSlot.CHEST));
+        clone.equipStack(net.minecraft.entity.EquipmentSlot.LEGS, player.getEquippedStack(net.minecraft.entity.EquipmentSlot.LEGS));
+        clone.equipStack(net.minecraft.entity.EquipmentSlot.FEET, player.getEquippedStack(net.minecraft.entity.EquipmentSlot.FEET));
+        clone.equipStack(net.minecraft.entity.EquipmentSlot.MAINHAND, player.getEquippedStack(net.minecraft.entity.EquipmentSlot.MAINHAND));
+        clone.equipStack(net.minecraft.entity.EquipmentSlot.OFFHAND, player.getEquippedStack(net.minecraft.entity.EquipmentSlot.OFFHAND));
+        
+        clone.setPosition(player.getX(), player.getY(), player.getZ());
+        clone.setYaw(player.getYaw());
+        clone.setPitch(player.getPitch());
+        clone.setHeadYaw(player.getYaw());
+        
+        world.spawnEntity(clone);
+        actors.add(clone);
+        
+        // Animation Thread for this clone
+        new Thread(() -> {
+            try {
+                java.util.Random rand = new java.util.Random();
+                while(clone.isAlive() && !clone.isRemoved()) {
+                    if (world.getServer() == null) break;
+                    
+                    world.getServer().execute(() -> {
+                         // Random Look
+                         if (rand.nextFloat() < 0.1f) {
+                             float newYaw = player.getYaw() + (rand.nextFloat() * 60 - 30);
+                             clone.setYaw(newYaw);
+                             clone.setHeadYaw(newYaw);
+                         }
+                         // Random Swing
+                         if (rand.nextFloat() < 0.05f) {
+                             clone.swingHand(net.minecraft.util.Hand.MAIN_HAND);
+                         }
+                         // Random Sneak
+                         // Zombie sneak is hard to force without data tracker, usually NMS. 
+                         // Ignoring sneak for now to avoid complexity.
+                    });
+                    Thread.sleep(100);
+                }
+            } catch (Exception e) {}
+        }).start();
     }
 
     // --- INVASIÓN (Enhanced Choreography) ---
-    private static void sceneInvasion(ServerPlayerEntity player, int difficulty, int waves) throws InterruptedException {
+    // --- INVASIÓN (Enhanced Choreography) ---
+    private static void sceneInvasion(List<ServerPlayerEntity> participants, int difficulty, int waves) throws InterruptedException {
+        ServerPlayerEntity player = participants.get(0); // Host
         ServerWorld world = (ServerWorld) player.getWorld();
         MinecraftServer server = player.getServer();
         List<LivingEntity> actors = new ArrayList<>();
-        final Vec3d centerPos = player.getPos(); // Village Center
+        
+        final Vec3d centerPos = player.getPos();
+        final Vec3d originalPos = player.getPos();
 
-        // --- SCENE 1: False Calm (Establishing) ---
         server.execute(() -> {
-            world.setTimeOfDay(13000); // Sunset/Golden Hour
-            world.setWeather(6000, 0, false, false); // Clear
-            
-            spawnPlayerClone(world, player, actors);
+             // Music & Atmosphere
+             playSound(participants, SoundEvents.MUSIC_DISC_PRECIPICE.value(), 1f, 1f);
+             world.setTimeOfDay(18000); // Midnight
+             
+             spawnPlayerClones(world, participants, actors);
 
-            player.changeGameMode(GameMode.SPECTATOR);
-            player.teleport(world, centerPos.x, centerPos.y + 0.5, centerPos.z, player.getYaw(), player.getPitch());
+             for(ServerPlayerEntity p : participants) {
+                 p.changeGameMode(GameMode.SPECTATOR);
+                 p.teleport(world, centerPos.x, centerPos.y + 0.5, centerPos.z, p.getYaw(), p.getPitch());
+                 
+                 // Titles
+                 p.networkHandler.sendPacket(new TitleS2CPacket(Text.literal("🧟 THE INVASION 🧟").formatted(Formatting.DARK_GREEN, Formatting.BOLD)));
+                 p.networkHandler.sendPacket(new SubtitleS2CPacket(Text.literal("They are coming...").formatted(Formatting.GRAY)));
+             }
         });
 
-        // Spawn "Villager Actor"
-        final LivingEntity[] villagerRef = new LivingEntity[1];
-        server.execute(() -> {
-             VillagerEntity v = EntityType.VILLAGER.create(world);
-             v.refreshPositionAndAngles(centerPos.x, centerPos.y, centerPos.z, 0, 0);
-             v.setAiDisabled(true); 
-             world.spawnEntity(v);
-             actors.add(v);
-             villagerRef[0] = v;
-        });
-        Thread.sleep(50);
-        LivingEntity villagerActor = villagerRef[0];
-
-        // Camera: Wide Pan (Lower)
-        Vec3d camStart1 = centerPos.add(-20, 8, -20);
-        Vec3d camEnd1 = centerPos.add(20, 8, -20);
+        // 1. Establish: Quiet Village (Orbit)
+        Vec3d cam1Start = centerPos.add(10, 5, 10);
+        Vec3d cam1End = centerPos.add(-10, 3, 10);
+        
         final Entity[] cameraRef = new Entity[1];
-        
         server.execute(() -> {
-            cameraRef[0] = (Entity) CinematicDirector.CameraEngine.spawnCamera(world, camStart1, 0, 0);
-            player.setCameraEntity(cameraRef[0]);
+            cameraRef[0] = (Entity) CinematicDirector.CameraEngine.spawnCamera(world, cam1Start, 0, 0);
+            for(ServerPlayerEntity p : participants) p.setCameraEntity(cameraRef[0]);
         });
         Thread.sleep(50);
-        Entity camera = cameraRef[0];
-        if (camera == null) return;
         
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), camStart1, camEnd1, centerPos, centerPos, 6000, CinematicDirector.CameraEngine.Effect.STEADICAM);
+        CinematicDirector.CameraEngine.moveCameraEntity(cameraRef[0], participants, cam1Start, cam1End, centerPos, centerPos, 4000, CinematicDirector.CameraEngine.Effect.STEADICAM);
 
-
-        // --- SCENE 2: The Catalyst (Drinking) ---
-        Vec3d camStart2 = centerPos.add(3, 1.5, 0); 
-        Vec3d camEnd2 = centerPos.add(0, 1.5, 3); // Quarter Orbit
-        
+        // 2. Build Up: Noise & Shake
         server.execute(() -> {
-            world.playSound(null, centerPos.x, centerPos.y, centerPos.z, SoundEvents.ENTITY_GENERIC_DRINK, SoundCategory.PLAYERS, 1f, 1f);
-             // Purple particles (Dragon Breath acts as Ominous/Magic)
-             world.spawnParticles(net.minecraft.particle.ParticleTypes.DRAGON_BREATH, centerPos.x, centerPos.y+1.5, centerPos.z, 10, 0.2, 0.2, 0.2, 0.02);
+             playSound(participants, SoundEvents.ENTITY_ZOMBIE_BREAK_WOODEN_DOOR, 1f, 0.5f);
+             // Campfire smoke for "burning"
+             world.spawnParticles(net.minecraft.particle.ParticleTypes.CAMPFIRE_COSY_SMOKE, centerPos.x+5, centerPos.y, centerPos.z+5, 20, 2, 2, 2, 0.1);
+        });
+        Thread.sleep(1000);
+
+        // 3. The Breach: Explosion + SlowMo + Shake
+        server.execute(() -> {
+             playSound(participants, SoundEvents.ENTITY_GENERIC_EXPLODE, 1f, 0.8f);
+             world.spawnParticles(net.minecraft.particle.ParticleTypes.EXPLOSION, centerPos.x-5, centerPos.y+1, centerPos.z-5, 3, 1, 1, 1, 0.1);
+             applySelectiveSlowMotion(participants, actors);
         });
         
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), camStart2, camEnd2, centerPos.add(0, 1.5, 0), centerPos.add(0, 1.5, 0), 3000, CinematicDirector.CameraEngine.Effect.STEADICAM);
-        
+        Vec3d cam2Start = centerPos.add(-5, 1, -5);
+        Vec3d cam2End = centerPos.add(-4, 1, -2); // Shake movement
+        CinematicDirector.CameraEngine.moveCameraEntity(cameraRef[0], participants, cam2Start, cam2End, centerPos, centerPos, 2000, CinematicDirector.CameraEngine.Effect.IMPACT);
+
+        // 4. Reveal: Horde Spawn in distance (Visual only)
         server.execute(() -> {
-             world.playSound(null, centerPos.x, centerPos.y, centerPos.z, SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, SoundCategory.PLAYERS, 1f, 0.5f); // Bad Omen sound
-             world.spawnParticles(net.minecraft.particle.ParticleTypes.DRAGON_BREATH, centerPos.x, centerPos.y+1.5, centerPos.z, 30, 0.3, 0.3, 0.3, 0.05);
-        });
-
-
-        // --- SCENE 3: Atmosphere Change ---
-        Vec3d camPos3 = centerPos.add(0, 1.0, 2); 
-        Vec3d lookAtSky = centerPos.add(0, 50, 0);
-
-        server.execute(() -> {
-             world.setWeather(0, 6000, true, true); // Thunder
-             net.minecraft.entity.LightningEntity bolt = EntityType.LIGHTNING_BOLT.create(world);
-             bolt.refreshPositionAfterTeleport(centerPos.x + 40, centerPos.y, centerPos.z + 40);
-             bolt.setCosmetic(true);
-             world.spawnEntity(bolt);
-        });
-        
-        // Tilt Up
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), camPos3, camPos3, centerPos, lookAtSky, 2000, CinematicDirector.CameraEngine.Effect.IMPACT);
-
-
-        // --- SCENE 4: The Signal (Captain) ---
-        Vec3d hillPos = findSafeSpawnPos(world, centerPos.add(15, 0, 15), 5);
-        final Vec3d capPos = hillPos.add(0, 1, 0); // Ensure he's visible
-        
-        server.execute(() -> {
-             PillagerEntity captain = EntityType.PILLAGER.create(world);
-             captain.refreshPositionAndAngles(capPos.x, capPos.y, capPos.z, (float)Math.toDegrees(Math.atan2(centerPos.z - capPos.z, centerPos.x - capPos.x)) + 90, 0);
-             captain.equipStack(net.minecraft.entity.EquipmentSlot.MAINHAND, new ItemStack(Items.CROSSBOW));
-             world.spawnEntity(captain);
-             actors.add(captain);
-             
-             world.playSound(null, capPos.x, capPos.y, capPos.z, SoundEvents.EVENT_RAID_HORN, SoundCategory.HOSTILE, 30f, 1f);
+            for(int i=0; i<10; i++) {
+                ZombieEntity z = EntityType.ZOMBIE.create(world);
+                Vec3d pos = findSafeSpawnPos(world, centerPos, 15);
+                z.refreshPositionAndAngles(pos.x, pos.y, pos.z, 0, 0);
+                world.spawnEntity(z);
+                
+                // Add to actors to clean up
+                actors.add(z);
+            }
+             for(ServerPlayerEntity p : participants) {
+                 p.networkHandler.sendPacket(new TitleS2CPacket(Text.literal("").formatted(Formatting.RESET)));
+                 p.networkHandler.sendPacket(new SubtitleS2CPacket(Text.literal("DEFEND YOURSELF").formatted(Formatting.RED, Formatting.BOLD)));
+             }
+             playSound(participants, SoundEvents.ENTITY_ZOMBIE_AMBIENT, 1f, 0.5f);
         });
         
-        Vec3d camLow4 = capPos.add(2, -1, 2); 
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), camLow4, camLow4, capPos.add(0,2,0), capPos.add(0,2,0), 4000, CinematicDirector.CameraEngine.Effect.VIBRATION);
-
-
-        // --- SCENE 5: The Summoning (Evoker) ---
-        Vec3d evokerPos = findSafeSpawnPos(world, centerPos.add(-10, 0, 10), 3);
-        
-        server.execute(() -> {
-             EvokerEntity evoker = EntityType.EVOKER.create(world);
-             evoker.refreshPositionAndAngles(evokerPos.x, evokerPos.y, evokerPos.z, 0, 0);
-             world.spawnEntity(evoker);
-             actors.add(evoker);
-             
-              world.spawnParticles(net.minecraft.particle.ParticleTypes.WITCH, evokerPos.x, evokerPos.y+1, evokerPos.z, 40, 0.5, 0.8, 0.5, 0.1);
-              // SpellcastingIllagerEntity.Spell is protected. Just use spellcasting state.
-              // ((net.minecraft.entity.mob.IllagerEntity)evoker).setState(net.minecraft.entity.mob.IllagerEntity.State.SPELLCASTING);
-         });
-        Vec3d camStart5 = evokerPos.add(5, 5, 5);
-        Vec3d camEnd5 = evokerPos.add(2, 2, 2);
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), camStart5, camEnd5, evokerPos.add(0,1.5,0), evokerPos.add(0,1.5,0), 3000, CinematicDirector.CameraEngine.Effect.STEADICAM);
-
-
-        // --- SCENE 6: The Impact (Vindicator Charge) ---
-        Vec3d camPos6 = centerPos.add(0, 1.6, 0); // POV
-        Vec3d vinStart = centerPos.add(0, 0, 8); 
-        
-        server.execute(() -> {
-            VindicatorEntity vin = EntityType.VINDICATOR.create(world);
-            vin.refreshPositionAndAngles(vinStart.x, vinStart.y, vinStart.z, 180, 0);
-            vin.equipStack(net.minecraft.entity.EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_AXE));
-            world.spawnEntity(vin);
-            actors.add(vin);
-            
-            // Lure him to camera
-            VillagerEntity dummy = EntityType.VILLAGER.create(world);
-            dummy.refreshPositionAndAngles(centerPos.x, centerPos.y, centerPos.z, 0, 0);
-            dummy.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(net.minecraft.entity.effect.StatusEffects.INVISIBILITY, 100, 0));
-            dummy.setAiDisabled(true);
-            world.spawnEntity(dummy);
-            vin.setTarget(dummy);
-        });
-
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), camPos6, camPos6, vinStart, vinStart, 1500, CinematicDirector.CameraEngine.Effect.HANDHELD);
-
-        // Fade to Black
-        server.execute(() -> {
-             player.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(net.minecraft.entity.effect.StatusEffects.BLINDNESS, 60, 1, false, false, false));
-             world.playSound(null, centerPos.x, centerPos.y, centerPos.z, SoundEvents.ENTITY_PLAYER_ATTACK_CRIT, SoundCategory.HOSTILE, 1f, 0.5f);
-        });
-        Thread.sleep(800); 
-
-        startGame(player, camera, actors, "¡LA INVASIÓN HA COMENZADO!", "invasion", difficulty, waves, centerPos);
+        startGame(participants, cameraRef[0], actors, "¡LA HORDA!", "invasion", difficulty, waves, originalPos);
     }
 
+
+
     // --- APOCALIPSIS (Enhanced Choreography) ---
-    private static void sceneApocalypse(ServerPlayerEntity player, int difficulty, int waves) throws InterruptedException {
+    // --- APOCALIPSIS (Enhanced Choreography) ---
+    private static void sceneApocalypse(List<ServerPlayerEntity> participants, int difficulty, int waves) throws InterruptedException {
+        ServerPlayerEntity player = participants.get(0);
         ServerWorld world = (ServerWorld) player.getWorld();
         MinecraftServer server = player.getServer();
         List<LivingEntity> actors = new ArrayList<>();
@@ -262,10 +255,12 @@ public class CinematicScenes {
         server.execute(() -> { 
             world.setWeather(0, 6000, true, true); // Rain
             
-            spawnPlayerClone(world, player, actors);
+            spawnPlayerClones(world, participants, actors);
             
-            player.changeGameMode(GameMode.SPECTATOR);
-            player.teleport(world, originalPos.x, originalPos.y + 0.5, originalPos.z, player.getYaw(), player.getPitch());
+            for(ServerPlayerEntity p : participants) {
+                p.changeGameMode(GameMode.SPECTATOR);
+                p.teleport(world, originalPos.x, originalPos.y + 0.5, originalPos.z, p.getYaw(), p.getPitch());
+            }
             
             // Spawn Enemies at distance (30-40 blocks)
             double angle = Math.toRadians(player.getYaw() + 180); // Behind/Front direction logic? Let's spawn in front of where player was looking.
@@ -282,14 +277,14 @@ public class CinematicScenes {
                     actors.add((LivingEntity)e);
                 }
             }
-            applySelectiveSlowMotion(List.of(player), actors);
+            applySelectiveSlowMotion(participants, actors);
         });
         
         // Initialize Camera
         final Entity[] cameraRef = new Entity[1];
         server.execute(() -> {
              cameraRef[0] = (Entity) CinematicDirector.CameraEngine.spawnCamera(world, originalPos.add(0, 20, 0), 0, 90);
-             player.setCameraEntity(cameraRef[0]);
+             for(ServerPlayerEntity p : participants) p.setCameraEntity(cameraRef[0]);
         });
         Thread.sleep(100);
         Entity camera = cameraRef[0];
@@ -302,15 +297,17 @@ public class CinematicScenes {
         Vec3d highPos = originalPos.add(0, 10, 0); // Lower initial height
         Vec3d eyePos = originalPos.add(0, 1.6, 0);
         
-        playDisturbedSound(player, SoundEvents.AMBIENT_CAVE.value(), 1f, 0.5f);
+        playDisturbedSound(participants, SoundEvents.AMBIENT_CAVE.value(), 1f, 0.5f);
         // We use a custom effect or simple rotation? 'SUSPENSE' effect adds some float.
         // To do a real spiral we'd need more points, let's do a fast twisting drop.
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), highPos, eyePos, originalPos, originalPos.add(5,0,0), 5000, CinematicDirector.CameraEngine.Effect.SUSPENSE);
+        CinematicDirector.CameraEngine.moveCameraEntity(camera, participants, highPos, eyePos, originalPos, originalPos.add(5,0,0), 5000, CinematicDirector.CameraEngine.Effect.SUSPENSE);
 
         // Turn head reaction (Player logic simulated by camera looking north suddenly)
         server.execute(() -> {
-             player.setYaw(0); // Face North
-             player.setPitch(0);
+             for(ServerPlayerEntity p : participants) {
+                 p.setYaw(0); // Face North
+                 p.setPitch(0);
+             }
         });
 
         // --- SHOT 2: Over-The-Shoulder Reveal (5-10s) ---
@@ -330,8 +327,8 @@ public class CinematicScenes {
         
         // Move focus from Player Back -> Enemies (Rack Focus simulated by move)
         // We stay static on position, move look target
-        playDisturbedSound(player, SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER, 1f, 0.8f);
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), shoulderPos, shoulderPos, originalPos.add(0,1.5,0), distantLookVec, 5000, CinematicDirector.CameraEngine.Effect.HANDHELD);
+        playDisturbedSound(participants, SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER, 1f, 0.8f);
+        CinematicDirector.CameraEngine.moveCameraEntity(camera, participants, shoulderPos, shoulderPos, originalPos.add(0,1.5,0), distantLookVec, 5000, CinematicDirector.CameraEngine.Effect.HANDHELD);
 
         // --- SHOT 3: Low Angle Handheld (10-15s) ---
         // Knee height looking up
@@ -340,19 +337,20 @@ public class CinematicScenes {
         
         server.execute(() -> {
             // SFX: Crossbow load / Sword draw
-            player.playSound(SoundEvents.ITEM_CROSSBOW_LOADING_START.value(), 1f, 0.8f);
+            playSound(participants, SoundEvents.ITEM_CROSSBOW_LOADING_START.value(), 1f, 0.8f);
         });
         
         // Heavy handheld shake
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), lowPos, lowPos, lookUp, lookUp, 4500, CinematicDirector.CameraEngine.Effect.HANDHELD);
+        CinematicDirector.CameraEngine.moveCameraEntity(camera, participants, lowPos, lowPos, lookUp, lookUp, 4500, CinematicDirector.CameraEngine.Effect.HANDHELD);
         
         // Fade out black? (Next step starts game which snaps view back)
         
-        startGame(player, camera, actors, "¡EL APOCALIPSIS!", "apocalypse", difficulty, waves, originalPos);
+        startGame(participants, camera, actors, "¡EL APOCALIPSIS!", "apocalypse", difficulty, waves, originalPos);
     }
 
     // --- ANIMALES SALVAJES (The Predator of the Prairie) ---
-    private static void sceneWildAnimal(ServerPlayerEntity player, int difficulty, int waves) throws InterruptedException {
+    private static void sceneWildAnimal(List<ServerPlayerEntity> participants, int difficulty, int waves) throws InterruptedException {
+        ServerPlayerEntity player = participants.get(0);
         ServerWorld world = (ServerWorld) player.getWorld();
         MinecraftServer server = player.getServer();
         List<LivingEntity> actors = new ArrayList<>();
@@ -365,10 +363,12 @@ public class CinematicScenes {
         server.execute(() -> {
              world.setTimeOfDay(23000); 
              
-             spawnPlayerClone(world, player, actors);
+             spawnPlayerClones(world, participants, actors);
 
-             player.changeGameMode(GameMode.SPECTATOR);
-             player.teleport(world, originalPos.x, originalPos.y + 0.5, originalPos.z, player.getYaw(), player.getPitch());
+             for(ServerPlayerEntity p : participants) {
+                 p.changeGameMode(GameMode.SPECTATOR);
+                 p.teleport(world, originalPos.x, originalPos.y + 0.5, originalPos.z, p.getYaw(), p.getPitch());
+             }
              
              CowEntity cow = EntityType.COW.create(world); 
              cow.refreshPositionAndAngles(safePos.x, safePos.y, safePos.z, 0, 0);
@@ -383,16 +383,14 @@ public class CinematicScenes {
         
         server.execute(() -> {
             cameraRef[0] = (Entity) CinematicDirector.CameraEngine.spawnCamera(world, camStart1, 0, 0);
-            player.setCameraEntity(cameraRef[0]);
-            // Simulate Zoom with Slowness? Or just physical distance. 
-            // Let's rely on physical framing.
+            for(ServerPlayerEntity p : participants) p.setCameraEntity(cameraRef[0]);
         });
         Thread.sleep(50);
         Entity camera = cameraRef[0];
         if (camera == null) return;
         
         // Static spying shot
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), camStart1, camStart1.add(0.5, 0, 0.5), cowPos, cowPos, 4000, CinematicDirector.CameraEngine.Effect.STEADICAM);
+        CinematicDirector.CameraEngine.moveCameraEntity(camera, participants, camStart1, camStart1.add(0.5, 0, 0.5), cowPos, cowPos, 4000, CinematicDirector.CameraEngine.Effect.STEADICAM);
 
 
         // --- SCENE 2: The Stare (Crash Zoom) ---
@@ -403,16 +401,16 @@ public class CinematicScenes {
              LivingEntity cow = actors.get(0);
              cow.lookAt(net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor.EYES, camFace);
              // "Vine Boom" sound
-             world.playSound(null, cowPos.x, cowPos.y, cowPos.z, SoundEvents.BLOCK_ANVIL_LAND, SoundCategory.NEUTRAL, 1f, 2f);
+             playSound(participants, SoundEvents.BLOCK_ANVIL_LAND, 1f, 2f);
         });
         
         // Super fast move (Crash Zoom simulation)
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), camStart1, camFace, cowPos, cowPos, 200, CinematicDirector.CameraEngine.Effect.IMPACT);
+        CinematicDirector.CameraEngine.moveCameraEntity(camera, participants, camStart1, camFace, cowPos, cowPos, 200, CinematicDirector.CameraEngine.Effect.IMPACT);
 
 
         // --- SCENE 3: The Scream (Demonic) ---
         server.execute(() -> {
-             world.playSound(null, cowPos.x, cowPos.y, cowPos.z, SoundEvents.ENTITY_COW_HURT, SoundCategory.HOSTILE, 10f, 0.5f); // Demonic Pitch
+             playSound(participants, SoundEvents.ENTITY_COW_HURT, 10f, 0.5f); // Demonic Pitch
         });
         Thread.sleep(1000); // Static stare
 
@@ -431,10 +429,9 @@ public class CinematicScenes {
              bait.setAiDisabled(true);
              world.spawnEntity(bait);
              
-             // Custom AI/Move control is hard without mixins, but we can try PUSH or Pathfinding
              cow.getNavigation().startMovingTo(bait, 2.0);
              
-             applySelectiveSlowMotion(List.of(player), actors);
+             applySelectiveSlowMotion(participants, actors);
         });
 
         // Dust Particles Loop
@@ -455,20 +452,23 @@ public class CinematicScenes {
         particleThread.start();
 
         // Dolly Out
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), camFace, camEndRun, cowPos, cowPos, 3000, CinematicDirector.CameraEngine.Effect.VIBRATION);
+        CinematicDirector.CameraEngine.moveCameraEntity(camera, participants, camFace, camEndRun, cowPos, cowPos, 3000, CinematicDirector.CameraEngine.Effect.VIBRATION);
 
 
         // --- SCENE 5: The Cut ---
         server.execute(() -> {
-            player.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(net.minecraft.entity.effect.StatusEffects.BLINDNESS, 60, 1, false, false, false));
+            for(ServerPlayerEntity p : participants) {
+                p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(net.minecraft.entity.effect.StatusEffects.BLINDNESS, 60, 1, false, false, false));
+            }
         });
         Thread.sleep(500);
 
-        startGame(player, camera, actors, "¡CUIDADO CON LA VACA!", "wildanimals", difficulty, waves, originalPos);
+        startGame(participants, camera, actors, "¡CUIDADO CON LA VACA!", "wildanimals", difficulty, waves, originalPos);
     }
 
     // --- METEOR (The Judgement of Fire) ---
-    private static void sceneMeteor(ServerPlayerEntity player, int difficulty, int waves) throws InterruptedException {
+    private static void sceneMeteor(List<ServerPlayerEntity> participants, int difficulty, int waves) throws InterruptedException {
+        ServerPlayerEntity player = participants.get(0);
         ServerWorld world = (ServerWorld) player.getWorld();
         MinecraftServer server = player.getServer();
         List<LivingEntity> actors = new ArrayList<>();
@@ -485,10 +485,12 @@ public class CinematicScenes {
              world.setTimeOfDay((long)(Math.random() * 24000));
              world.setWeather(6000, 0, false, false); // Clear Weather
 
-             spawnPlayerClone(world, player, actors);
+             spawnPlayerClones(world, participants, actors);
 
-             player.changeGameMode(GameMode.SPECTATOR);
-             player.teleport(world, centerPos.x, centerPos.y + 0.5, centerPos.z, player.getYaw(), player.getPitch());
+             for(ServerPlayerEntity p : participants) {
+                 p.changeGameMode(GameMode.SPECTATOR);
+                 p.teleport(world, centerPos.x, centerPos.y + 0.5, centerPos.z, p.getYaw(), p.getPitch());
+             }
         });
 
         // --- SCENE 1: The Signal (Low Angle) ---
@@ -498,14 +500,14 @@ public class CinematicScenes {
         final Entity[] cameraRef = new Entity[1];
         server.execute(() -> {
             cameraRef[0] = (Entity) CinematicDirector.CameraEngine.spawnCamera(world, camLow1, 0, -90); // Looking UP
-            player.setCameraEntity(cameraRef[0]);
+            for(ServerPlayerEntity p : participants) p.setCameraEntity(cameraRef[0]);
         });
         Thread.sleep(50);
         Entity camera = cameraRef[0];
         if (camera == null) return;
         
         // Static shot looking up
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), camLow1, camLow1, lookSky, lookSky, 3000, CinematicDirector.CameraEngine.Effect.STEADICAM);
+        CinematicDirector.CameraEngine.moveCameraEntity(camera, participants, camLow1, camLow1, lookSky, lookSky, 3000, CinematicDirector.CameraEngine.Effect.STEADICAM);
 
 
         // --- SCENE 2: The Bombardment (Wide Shot) ---
@@ -528,7 +530,7 @@ public class CinematicScenes {
         });
         bombardment.start();
         
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), camWide2, camWide2, centerPos, centerPos, 4000, CinematicDirector.CameraEngine.Effect.IMPACT);
+        CinematicDirector.CameraEngine.moveCameraEntity(camera, participants, camWide2, camWide2, centerPos, centerPos, 4000, CinematicDirector.CameraEngine.Effect.IMPACT);
 
 
         // --- SCENE 3: The Invasion (Handheld Shake) ---
@@ -549,18 +551,18 @@ public class CinematicScenes {
 
         Vec3d camShake3 = centerPos.add(5, 1.5, 5);
         // Chaotic move
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), camShake3, centerPos.add(-5,1.5,-5), centerPos, centerPos, 3000, CinematicDirector.CameraEngine.Effect.HANDHELD);
+        CinematicDirector.CameraEngine.moveCameraEntity(camera, participants, camShake3, centerPos.add(-5,1.5,-5), centerPos, centerPos, 3000, CinematicDirector.CameraEngine.Effect.HANDHELD);
 
 
         // --- SCENE 4: The Chaos (Tracking + SlowMo) ---
         server.execute(() -> {
-             applySelectiveSlowMotion(List.of(player), actors);
-             world.playSound(null, centerPos.x, centerPos.y, centerPos.z, SoundEvents.ENTITY_BLAZE_SHOOT, SoundCategory.HOSTILE, 10f, 0.5f); // Deep pitch
+             applySelectiveSlowMotion(participants, actors);
+             playSound(participants, SoundEvents.ENTITY_BLAZE_SHOOT, 10f, 0.5f); // Deep pitch
         });
         
         Vec3d trackStart = centerPos.add(10, 2, 0);
         Vec3d trackEnd = centerPos.add(-10, 2, 0);
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), trackStart, trackEnd, centerPos, centerPos, 4000, CinematicDirector.CameraEngine.Effect.HANDHELD);
+        CinematicDirector.CameraEngine.moveCameraEntity(camera, participants, trackStart, trackEnd, centerPos, centerPos, 4000, CinematicDirector.CameraEngine.Effect.HANDHELD);
 
 
         // --- SCENE 5: The Climax (Dolly Zoom / Vertigo) ---
@@ -581,13 +583,15 @@ public class CinematicScenes {
              }
         });
         
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), dollyStart, dollyEnd, centerPos, centerPos, 3000, CinematicDirector.CameraEngine.Effect.VIBRATION);
+        CinematicDirector.CameraEngine.moveCameraEntity(camera, participants, dollyStart, dollyEnd, centerPos, centerPos, 3000, CinematicDirector.CameraEngine.Effect.VIBRATION);
 
 
         // --- SCENE 6: Cut to Black ---
         server.execute(() -> {
-           player.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(net.minecraft.entity.effect.StatusEffects.BLINDNESS, 60, 1, false, false, false));
-           world.playSound(null, centerPos.x, centerPos.y, centerPos.z, SoundEvents.ENTITY_GENERIC_EXPLODE, SoundCategory.HOSTILE, 1f, 1f);
+            for(ServerPlayerEntity p : participants) {
+                p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(net.minecraft.entity.effect.StatusEffects.BLINDNESS, 60, 1, false, false, false));
+            }
+            playSound(participants, SoundEvents.ENTITY_GENERIC_EXPLODE, 1f, 1f);
         });
         Thread.sleep(500);
 
@@ -599,7 +603,7 @@ public class CinematicScenes {
              
              // Extinguish Fire (Radius 50)
              BlockPos.iterate(net.minecraft.util.math.BlockPos.ofFloored(centerPos.add(-50, -10, -50)), net.minecraft.util.math.BlockPos.ofFloored(centerPos.add(50, 10, 50))).forEach(pos -> {
-                 if (world.getBlockState(pos).isOf(net.minecraft.block.Blocks.FIRE)) {
+                 if(world.getBlockState(pos).isOf(net.minecraft.block.Blocks.FIRE)) {
                      world.setBlockState(pos, net.minecraft.block.Blocks.AIR.getDefaultState());
                  }
              });
@@ -612,35 +616,38 @@ public class CinematicScenes {
         });
 
         // Pass empty actors list because we killed them. WaveManager should spawn fresh if configured.
-        startGame(player, camera, new ArrayList<>(), "¡EL JUICIO DE FUEGO!", "meteor", difficulty, waves, originalPos);
+        startGame(participants, camera, new ArrayList<>(), "¡LLUVIA DE FUEGO!", "meteor", difficulty, waves, originalPos);
     }
 
     // --- DARKNESS (Echoes in the Gloom) ---
-    private static void sceneDarkness(ServerPlayerEntity player, int difficulty, int waves) throws InterruptedException {
+    private static void sceneDarkness(List<ServerPlayerEntity> participants, int difficulty, int waves) throws InterruptedException {
+        ServerPlayerEntity player = participants.get(0);
         ServerWorld world = (ServerWorld) player.getWorld();
         MinecraftServer server = player.getServer();
         List<LivingEntity> actors = new ArrayList<>(); // Real enemies
         List<LivingEntity> cinematicActors = new ArrayList<>(); // Fake actors (Warden)
         
-        final Vec3d centerPos = player.getPos();
-        final Vec3d originalPos = player.getPos();
+        final Vec3d sceneCenter = player.getPos();
+        final Vec3d sceneOrigin = player.getPos();
 
         // 0. SETUP: Darkness & Real Enemies
         server.execute(() -> {
              world.setTimeOfDay(18000); 
-             player.changeGameMode(GameMode.SPECTATOR);
-             player.teleport(world, centerPos.x, centerPos.y + 0.5, centerPos.z, player.getYaw(), player.getPitch());
              // Darkness 9999s, hidden particles
-             player.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(net.minecraft.entity.effect.StatusEffects.DARKNESS, 9999, 0, false, false, false));
+            for(ServerPlayerEntity p : participants) {
+                p.changeGameMode(GameMode.SPECTATOR);
+                p.teleport(world, sceneCenter.x, sceneCenter.y + 0.5, sceneCenter.z, p.getYaw(), p.getPitch());
+                p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(net.minecraft.entity.effect.StatusEffects.DARKNESS, 9999, 0, false, false, false));
+            }
              
-             spawnPlayerClone(world, player, actors);
+             spawnPlayerClones(world, participants, actors);
 
              // Spawn Real Enemies (Zombies, Skeletons) - NOT Wardens
              EntityType[] types = {EntityType.ZOMBIE, EntityType.SKELETON, EntityType.CREEPER};
              for(int i=0; i<10 + (difficulty*2); i++) {
                  Entity e = types[i % types.length].create(world);
                  if (e instanceof LivingEntity) {
-                     Vec3d pos = findSafeSpawnPos(world, centerPos, 15);
+                     Vec3d pos = findSafeSpawnPos(world, sceneCenter, 15);
                      e.refreshPositionAndAngles(pos.x, pos.y, pos.z, 0, 0);
                      // ((LivingEntity)e).setAiDisabled(true); // Don't freeze, let them wander in dark
                      world.spawnEntity(e);
@@ -650,46 +657,46 @@ public class CinematicScenes {
         });
 
         // --- SCENE 1: Blind Search (POV) ---
-        Vec3d camPOV = centerPos.add(0, 1.6, 0);
-        final Entity[] cameraRef = new Entity[1];
+        Vec3d camPOV = sceneCenter.add(0, 1.6, 0);
+        final Entity[] sceneCamera = new Entity[1];
         
         server.execute(() -> {
-            cameraRef[0] = (Entity) CinematicDirector.CameraEngine.spawnCamera(world, camPOV, 0, 0);
-            player.setCameraEntity(cameraRef[0]);
+            sceneCamera[0] = (Entity) CinematicDirector.CameraEngine.spawnCamera(world, camPOV, 0, 0);
+            for(ServerPlayerEntity p : participants) p.setCameraEntity(sceneCamera[0]);
             // Heartbeat
-            player.playSound(SoundEvents.ENTITY_WARDEN_HEARTBEAT, 1f, 1f);
+            playSound(participants, SoundEvents.ENTITY_WARDEN_HEARTBEAT, 1f, 1f);
         });
         Thread.sleep(50);
-        Entity camera = cameraRef[0];
+        Entity camera = sceneCamera[0];
         if (camera == null) return;
 
         // Nervous look around
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), camPOV, camPOV, centerPos.add(5, 1.6, 0), centerPos.add(-5, 1.6, 5), 4000, CinematicDirector.CameraEngine.Effect.HANDHELD);
+        CinematicDirector.CameraEngine.moveCameraEntity(camera, participants, camPOV, camPOV, sceneCenter.add(5, 1.6, 0), sceneCenter.add(-5, 1.6, 5), 4000, CinematicDirector.CameraEngine.Effect.HANDHELD);
 
 
         // --- SCENE 2: The Blind Shot (Over Shoulder) ---
-        Vec3d camShoulder = centerPos.add(-0.5, 1.7, -0.5);
-        Vec3d aimTarget = centerPos.add(0, 1.5, 10); // Aiming into dark
+        Vec3d camShoulder = sceneCenter.add(-0.5, 1.7, -0.5);
+        Vec3d aimTarget = sceneCenter.add(0, 1.5, 10); // Aiming into dark
         
         server.execute(() -> {
              // Simulate bow pull sound
-             world.playSound(null, centerPos.x, centerPos.y, centerPos.z, SoundEvents.ITEM_CROSSBOW_LOADING_END, SoundCategory.PLAYERS, 1f, 1f);
+             playSound(participants, SoundEvents.ITEM_CROSSBOW_LOADING_END, 1f, 1f);
         });
         
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), camShoulder, camShoulder, aimTarget, aimTarget, 2000, CinematicDirector.CameraEngine.Effect.STEADICAM);
+        CinematicDirector.CameraEngine.moveCameraEntity(camera, participants, camShoulder, camShoulder, aimTarget, aimTarget, 2000, CinematicDirector.CameraEngine.Effect.STEADICAM);
 
 
         // --- SCENE 3: The Impact (The Reveal) ---
-        Vec3d impactPos = centerPos.add(0, 1.5, 15);
+        Vec3d impactPos = sceneCenter.add(0, 1.5, 15);
         
         server.execute(() -> {
              // Fire Spectral Arrow visuals
              net.minecraft.entity.projectile.PersistentProjectileEntity arrow = net.minecraft.entity.EntityType.SPECTRAL_ARROW.create(world);
-             arrow.refreshPositionAndAngles(centerPos.x, centerPos.y+1.5, centerPos.z, 0, 0);
+             arrow.refreshPositionAndAngles(sceneCenter.x, sceneCenter.y+1.5, sceneCenter.z, 0, 0);
              arrow.setVelocity(0, 0, 1, 1f, 0); // Straight Z
              world.spawnEntity(arrow);
              
-             world.playSound(null, centerPos.x, centerPos.y, centerPos.z, SoundEvents.ENTITY_ARROW_SHOOT, SoundCategory.PLAYERS, 1f, 1f);
+             playSound(participants, SoundEvents.ENTITY_ARROW_SHOOT, 1f, 1f);
              
              // Reveal one random actor
              if (!actors.isEmpty()) {
@@ -698,19 +705,19 @@ public class CinematicScenes {
              }
         });
         
-        Vec3d camLong = centerPos.add(5, 2, 5); 
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), camLong, camLong, impactPos, impactPos, 1500, CinematicDirector.CameraEngine.Effect.IMPACT);
+        Vec3d camLong = sceneCenter.add(5, 2, 5); 
+        CinematicDirector.CameraEngine.moveCameraEntity(camera, participants, camLong, camLong, impactPos, impactPos, 1500, CinematicDirector.CameraEngine.Effect.IMPACT);
 
 
         // --- SCENE 4: The Radar Pulse (Top Down) ---
-        Vec3d camTop = centerPos.add(0, 15, 0); // Lower top down
+        Vec3d camTop = sceneCenter.add(0, 15, 0); // Lower top down
         
         // Radar Thread (Toggles glowing on/off)
         Thread radar = new Thread(() -> {
             try {
                 for(int i=0; i<4; i++) { // 4 pulses
                      server.execute(() -> {
-                         world.playSound(null, centerPos.x, centerPos.y, centerPos.z, SoundEvents.BLOCK_NOTE_BLOCK_PLING.value(), SoundCategory.RECORDS, 0.5f, 2f);
+                         playSound(participants, SoundEvents.BLOCK_NOTE_BLOCK_PLING.value(), 0.5f, 2f);
                          for(LivingEntity e : actors) { // Real enemies glow
                              e.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(net.minecraft.entity.effect.StatusEffects.GLOWING, 30, 0, false, false, false)); 
                          }
@@ -721,11 +728,11 @@ public class CinematicScenes {
         });
         radar.start();
         
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), camTop, camTop.add(0, -5, 0), centerPos, centerPos, 6000, CinematicDirector.CameraEngine.Effect.SUSPENSE);
+        CinematicDirector.CameraEngine.moveCameraEntity(camera, participants, camTop, camTop.add(0, -5, 0), sceneCenter, sceneCenter, 6000, CinematicDirector.CameraEngine.Effect.SUSPENSE);
 
 
         // --- SCENE 5: The Warden Reveal (Low Angle) - CINEMATIC ONLY ---
-        Vec3d wardenSpawn = findSafeSpawnPos(world, centerPos.add(0, 0, 5), 3);
+        Vec3d wardenSpawn = findSafeSpawnPos(world, sceneCenter.add(0, 0, 5), 3);
         final LivingEntity[] wardenRef = new LivingEntity[1];
         
         server.execute(() -> {
@@ -738,47 +745,18 @@ public class CinematicScenes {
              cinematicActors.add(w); // Track separately to delete later
              wardenRef[0] = w;
              
-             world.playSound(null, wardenSpawn.x, wardenSpawn.y, wardenSpawn.z, SoundEvents.ENTITY_WARDEN_EMERGE, SoundCategory.HOSTILE, 5f, 0.8f);
              world.emitGameEvent(net.minecraft.world.event.GameEvent.SHRIEK, wardenSpawn, net.minecraft.world.event.GameEvent.Emitter.of(w));
-             w.setPose(net.minecraft.entity.EntityPose.ROARING); 
+             playSound(participants, SoundEvents.ENTITY_WARDEN_EMERGE, 5f, 0.8f);
         });
         
-        Vec3d camLow5 = wardenSpawn.add(1, 0.5, 1);
-        Vec3d lookUp = wardenSpawn.add(0, 3, 0);
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), camLow5, camLow5, lookUp, lookUp, 3000, CinematicDirector.CameraEngine.Effect.STEADICAM);
-
-
-        // --- SCENE 6: Sonic Attack (SlowMo) ---
-        Vec3d camFace = centerPos.add(0, 1.6, 0);
-        server.execute(() -> {
-             if (wardenRef[0] != null) {
-                 world.spawnParticles(net.minecraft.particle.ParticleTypes.SONIC_BOOM, wardenRef[0].getX(), wardenRef[0].getEyeY(), wardenRef[0].getZ(), 1, 0, 0, 0, 0);
-                 player.damage(world.getDamageSources().sonicBoom(wardenRef[0]), 0.1f);
-             }
-             applySelectiveSlowMotion(List.of(player), actors);
-        });
-        
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), camFace, camFace.add(0,0,2), wardenSpawn, wardenSpawn, 1500, CinematicDirector.CameraEngine.Effect.IMPACT);
-
-
-        // --- SCENE 7: Fin (Blackout & Cleanup) ---
-        server.execute(() -> {
-            player.removeStatusEffect(net.minecraft.entity.effect.StatusEffects.DARKNESS);
-            player.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(net.minecraft.entity.effect.StatusEffects.BLINDNESS, 60, 1, false, false, false));
-            for(LivingEntity e : actors) e.removeStatusEffect(net.minecraft.entity.effect.StatusEffects.GLOWING);
-            
-            // CLEANUP: Despawn Warden so it doesn't kill player
-            for(LivingEntity c : cinematicActors) {
-                c.discard();
-            }
-        });
-        Thread.sleep(1000);
-
-        startGame(player, camera, actors, "¡OSCURIDAD ETERNA!", "darkness", difficulty, waves, originalPos);
+        // End of Invasion/Previous Scene
+        startGame(participants, sceneCamera[0], actors, "¡OSCURIDAD!", "darkness", difficulty, waves, sceneOrigin);
     }
 
+
     // --- CHICKEN (The Feather Plague) ---
-    private static void sceneChicken(ServerPlayerEntity player, int difficulty, int waves) throws InterruptedException {
+    private static void sceneChicken(List<ServerPlayerEntity> participants, int difficulty, int waves) throws InterruptedException {
+        ServerPlayerEntity player = participants.get(0);
         ServerWorld world = (ServerWorld) player.getWorld();
         MinecraftServer server = player.getServer();
         List<LivingEntity> actors = new ArrayList<>();
@@ -786,182 +764,125 @@ public class CinematicScenes {
         final Vec3d centerPos = player.getPos();
         final Vec3d originalPos = player.getPos();
 
-        // 0. SETUP: Farm Pen (Grouped spawn)
         server.execute(() -> {
-             world.setTimeOfDay(1000); // Day
-             world.setWeather(6000, 0, false, false); // Clear
-             
-             spawnPlayerClone(world, player, actors);
+             playSound(participants, SoundEvents.MUSIC_DISC_CHIRP, 1f, 1f);
+             // 0. SETUP
+             world.setTimeOfDay(6000);
+             spawnPlayerClones(world, participants, actors);
 
-             player.changeGameMode(GameMode.SPECTATOR);
-             player.teleport(world, centerPos.x, centerPos.y + 0.5, centerPos.z, player.getYaw(), player.getPitch());
-             
-             // Ground Army (Baby Zombies on Chickens)
-             for(int i=0; i<20; i++) {
-                 ChickenEntity c = EntityType.CHICKEN.create(world);
-                 Vec3d pos = findSafeSpawnPos(world, centerPos, 5);
-                 c.refreshPositionAndAngles(pos.x, pos.y, pos.z, (float)Math.random()*360, 0);
+             for(ServerPlayerEntity p : participants) {
+                 p.changeGameMode(GameMode.SPECTATOR);
+                 p.teleport(world, centerPos.x, centerPos.y + 0.5, centerPos.z, p.getYaw(), p.getPitch());
                  
-                 ZombieEntity z = EntityType.ZOMBIE.create(world);
-                 z.refreshPositionAndAngles(pos.x, pos.y, pos.z, 0, 0);
-                 z.setBaby(true);
-                 z.equipStack(net.minecraft.entity.EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SHOVEL));
-                 
-                 world.spawnEntity(c);
-                 world.spawnEntity(z);
-                 z.startRiding(c);
-                 actors.add(c); // Add mounts to actors list
-                 actors.add(z);
+                 p.networkHandler.sendPacket(new TitleS2CPacket(Text.literal("🐔 THE FLOCK 🐔").formatted(Formatting.WHITE, Formatting.BOLD)));
              }
         });
 
-        // --- SCENE 1: Suspicious Farm (Eye Level) ---
-        Vec3d camFarm = centerPos.add(8, 1, 8); 
-        final Entity[] cameraRef = new Entity[1];
+        // 1. The Swarm (Vertigo)
+        Vec3d camStart = centerPos.add(2, 1, 2);
+        Vec3d camEnd = centerPos.add(10, 10, 10);
         
+        final Entity[] cameraRef = new Entity[1];
         server.execute(() -> {
-            cameraRef[0] = (Entity) CinematicDirector.CameraEngine.spawnCamera(world, camFarm, 0, 0);
-            player.setCameraEntity(cameraRef[0]);
-             // Only clucking
-             world.playSound(null, centerPos.x, centerPos.y, centerPos.z, SoundEvents.ENTITY_CHICKEN_AMBIENT, SoundCategory.NEUTRAL, 1f, 1f);
+            cameraRef[0] = (Entity) CinematicDirector.CameraEngine.spawnCamera(world, camStart, 0, 0);
+            for(ServerPlayerEntity p : participants) {
+                p.setCameraEntity(cameraRef[0]);
+            }
+             // Clucking hell
+             playSound(participants, SoundEvents.ENTITY_CHICKEN_AMBIENT, 1f, 0.5f);
+             playSound(participants, SoundEvents.ENTITY_CHICKEN_AMBIENT, 1f, 1.5f);
         });
         Thread.sleep(50);
-        Entity camera = cameraRef[0];
-        if (camera == null) return;
         
-        // Static look
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), camFarm, camFarm, centerPos, centerPos, 2000, CinematicDirector.CameraEngine.Effect.STEADICAM);
+        // Move OUT fast
+        CinematicDirector.CameraEngine.moveCameraEntity(cameraRef[0], participants, camStart, camEnd, centerPos, centerPos, 3000, CinematicDirector.CameraEngine.Effect.STEADICAM);
 
-
-        // --- SCENE 2: The Reveal (Pedestal Up) ---
-        Vec3d camRevealStart = camFarm;
-        Vec3d camRevealEnd = camFarm.add(0, 3, 0); // Up
-        
+        // 2. Feather Explosion
         server.execute(() -> {
-             // Zombies growl
-             world.playSound(null, centerPos.x, centerPos.y, centerPos.z, SoundEvents.ENTITY_ZOMBIE_AMBIENT, SoundCategory.HOSTILE, 1f, 1.5f); // Pitch 1.5
-             // Face camera
-             for(LivingEntity e : actors) {
-                 if (e instanceof ZombieEntity) e.lookAt(net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor.EYES, camRevealEnd);
-             }
-        });
-        
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), camRevealStart, camRevealEnd, centerPos, centerPos, 3000, CinematicDirector.CameraEngine.Effect.STEADICAM);
-
-
-        // --- SCENE 3: The Stampede (Tracking Low Angle) ---
-        Vec3d trackStart = centerPos.add(5, 0.5, 5);
-        Vec3d trackEnd = centerPos.add(5, 0.5, -15);
-        
-        server.execute(() -> {
-             for(LivingEntity e : actors) {
-                 if (e instanceof ChickenEntity) {
-                     e.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(net.minecraft.entity.effect.StatusEffects.SPEED, 100, 4, false, false));
-                     // Scatter
-                     e.setVelocity((Math.random()-0.5)*2, 0, (Math.random()-0.5)*2);
-                 }
-             }
-             world.playSound(null, centerPos.x, centerPos.y, centerPos.z, SoundEvents.ENTITY_CHICKEN_HURT, SoundCategory.NEUTRAL, 1f, 1f);
-        });
-        
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), trackStart, trackEnd, centerPos, centerPos, 3000, CinematicDirector.CameraEngine.Effect.HANDHELD);
-
-
-        // --- SCENE 4: Air Force (Tilt Up) ---
-        Vec3d camTilt = centerPos.add(10, 1, 10);
-        Vec3d lookGround = centerPos;
-        Vec3d lookSky = centerPos.add(0, 20, 0);
-        
-        final LivingEntity[] bomberRef = new LivingEntity[1];
-        server.execute(() -> {
-             // Spawn Bombers high up
-             Vec3d airSpawn = centerPos.add(0, 25, 0);
-             ChickenEntity c = EntityType.CHICKEN.create(world);
-             c.refreshPositionAndAngles(airSpawn.x, airSpawn.y, airSpawn.z, 0, 0);
-             
-             CreeperEntity creeper = EntityType.CREEPER.create(world);
-             creeper.refreshPositionAndAngles(airSpawn.x, airSpawn.y, airSpawn.z, 0, 0);
-             creeper.setCustomName(net.minecraft.text.Text.of("Bombardero"));
-             
-             world.spawnEntity(c);
-             world.spawnEntity(creeper);
-             creeper.startRiding(c);
-             actors.add(creeper); // Add to actors to cleanup later (chicken handles itself mostly but good to track)
-             actors.add(c);
-             bomberRef[0] = c;
+             world.spawnParticles(net.minecraft.particle.ParticleTypes.POOF, centerPos.x, centerPos.y+1, centerPos.z, 100, 5, 5, 5, 0.1);
+             // Fake falling feathers (Item particles)
+             world.spawnParticles(new net.minecraft.particle.ItemStackParticleEffect(net.minecraft.particle.ParticleTypes.ITEM, new ItemStack(Items.FEATHER)), centerPos.x, centerPos.y+10, centerPos.z, 200, 10, 5, 10, 0.1);
         });
 
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), camTilt, camTilt, lookGround, lookSky, 2000, CinematicDirector.CameraEngine.Effect.STEADICAM);
-
-
-        // --- SCENE 5: Flight of Death (Follow) ---
-        server.execute(() -> {
-            world.playSound(null, centerPos.x, centerPos.y, centerPos.z, SoundEvents.ENTITY_CREEPER_PRIMED, SoundCategory.HOSTILE, 1f, 1f);
-        });
-        
-        // We need to guess where the chicken is falling. It falls slow.
-        // Let's attach camera relative to it? Or just interp down.
-        Vec3d airStart = centerPos.add(5, 20, 5);
-        Vec3d airEnd = centerPos.add(2, 2, 2);
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), airStart, airEnd, centerPos.add(0,10,0), centerPos, 4000, CinematicDirector.CameraEngine.Effect.STEADICAM);
-
-
-        // --- SCENE 6: The Impact (Crash Zoom + SlowMo) ---
-        Vec3d impactCam = centerPos.add(1, 0.5, 1);
-        server.execute(() -> {
-             applySelectiveSlowMotion(List.of(player), actors);
-             // TNT visual
-             net.minecraft.entity.TntEntity tnt = net.minecraft.entity.EntityType.TNT.create(world);
-             tnt.refreshPositionAndAngles(centerPos.x, centerPos.y, centerPos.z, 0, 0);
-             tnt.setFuse(0); // Explode instantly (next tick)
-             world.spawnEntity(tnt);
-        });
-        
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), airEnd, impactCam, centerPos, centerPos, 500, CinematicDirector.CameraEngine.Effect.IMPACT);
-
-
-        // --- SCENE 7: Feathers (Particles) ---
-        server.execute(() -> {
-             world.spawnParticles(new net.minecraft.particle.ItemStackParticleEffect(net.minecraft.particle.ParticleTypes.ITEM, new ItemStack(Items.FEATHER)), centerPos.x, centerPos.y+1, centerPos.z, 100, 2, 2, 2, 0.1);
-             player.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(net.minecraft.entity.effect.StatusEffects.BLINDNESS, 60, 1, false, false, false));
-        });
-        Thread.sleep(1000);
-
-        startGame(player, camera, actors, "¡LA PLAGA DE PLUMAS!", "chicken", difficulty, waves, originalPos);
+        startGame(participants, cameraRef[0], actors, "¡LA PLAGA DE PLUMAS!", "chicken", difficulty, waves, originalPos);
     }
 
-    // --- ANVIL RAIN (The Weight of the Sky) ---
-    private static void sceneAnvil(ServerPlayerEntity player, int difficulty, int waves) throws InterruptedException {
+
+    public static void playMinefieldIntro(ServerPlayerEntity host, List<ServerPlayerEntity> participants, BlockPos center, Runnable onComplete) {
+        ServerWorld world = (ServerWorld) host.getWorld();
+        
+        // 1. Establish Shot (Top Down)
+        Vec3d camStart = new Vec3d(center.getX(), center.getY() + 30, center.getZ());
+        Vec3d camEnd = new Vec3d(center.getX(), center.getY() + 10, center.getZ() + 20); // Tilt down
+        
+        final Entity[] cameraRef = new Entity[1];
+        
+        world.getServer().execute(() -> {
+            cameraRef[0] = (Entity) CinematicDirector.CameraEngine.spawnCamera(world, camStart, 0, 90);
+            participants.forEach(p -> p.setCameraEntity(cameraRef[0]));
+            
+            participants.forEach(p -> {
+                 p.networkHandler.sendPacket(new TitleS2CPacket(Text.literal("💣 MINEFIELD 💣").formatted(Formatting.DARK_RED, Formatting.BOLD)));
+                 p.networkHandler.sendPacket(new SubtitleS2CPacket(Text.literal("Memoriza el camino...").formatted(Formatting.YELLOW)));
+                 p.playSound(SoundEvents.BLOCK_NOTE_BLOCK_PLING.value(), 1f, 0.5f);
+            });
+        });
+        
+        try {
+            // Move Camera
+            CinematicDirector.CameraEngine.moveCameraEntity(cameraRef[0], participants, camStart, camEnd, center.toCenterPos(), center.toCenterPos(), 5000, CinematicDirector.CameraEngine.Effect.STEADICAM);
+            
+            Thread.sleep(5000);
+            
+            // Cleanup & Callback
+            world.getServer().execute(() -> {
+                 if (cameraRef[0] != null) cameraRef[0].discard();
+                 participants.forEach(p -> p.setCameraEntity(p));
+                 onComplete.run();
+            });
+            
+        } catch (InterruptedException e) {}
+    }
+
+    private static void sceneAnvil(List<ServerPlayerEntity> participants, int difficulty, int waves) throws InterruptedException {
+        ServerPlayerEntity player = participants.get(0);
         ServerWorld world = (ServerWorld) player.getWorld();
         MinecraftServer server = player.getServer();
-        List<LivingEntity> actors = new ArrayList<>(); // No mobs, just for consistent API
+        List<LivingEntity> actors = new ArrayList<>(); 
         
         final Vec3d centerPos = player.getPos();
         final Vec3d originalPos = player.getPos();
 
         server.execute(() -> {
+             playSound(participants, SoundEvents.MUSIC_DISC_RELIC, 1f, 1f);
+             
              // 0. SETUP
              world.setTimeOfDay(6000); // Noon
              world.setWeather(6000, 0, false, false);
              
-             spawnPlayerClone(world, player, actors);
+             spawnPlayerClones(world, participants, actors);
 
-             player.changeGameMode(GameMode.SPECTATOR);
-             player.teleport(world, centerPos.x, centerPos.y + 0.5, centerPos.z, player.getYaw(), player.getPitch());
+             for(ServerPlayerEntity p : participants) {
+                 p.changeGameMode(GameMode.SPECTATOR);
+                 p.teleport(world, centerPos.x, centerPos.y + 0.5, centerPos.z, p.getYaw(), p.getPitch());
+             }
         });
 
-        // Cleanup Thread (Simulates the Command Block loop)
+        // Cleanup Thread (More Aggressive)
         Thread cleanupThread = new Thread(() -> {
             try {
                 for(int i=0; i<150; i++) { // 15 seconds
                     if(!world.getPlayers().contains(player)) break;
                     server.execute(() -> {
-                        // Scan for Damaged Anvils on ground
-                        BlockPos.iterate(net.minecraft.util.math.BlockPos.ofFloored(centerPos.add(-20, -5, -20)), net.minecraft.util.math.BlockPos.ofFloored(centerPos.add(20, 5, 20))).forEach(pos -> {
+                        // Scan for Anvils on ground (ANY STATE)
+                        BlockPos.iterate(net.minecraft.util.math.BlockPos.ofFloored(centerPos.add(-25, -10, -25)), net.minecraft.util.math.BlockPos.ofFloored(centerPos.add(25, 10, 25))).forEach(pos -> {
                              net.minecraft.block.BlockState state = world.getBlockState(pos);
-                             if (state.isOf(net.minecraft.block.Blocks.DAMAGED_ANVIL)) {
+                             if (state.isOf(net.minecraft.block.Blocks.ANVIL) || 
+                                 state.isOf(net.minecraft.block.Blocks.CHIPPED_ANVIL) || 
+                                 state.isOf(net.minecraft.block.Blocks.DAMAGED_ANVIL)) {
+                                 
                                  // Particle Cloud
-                                 world.spawnParticles(net.minecraft.particle.ParticleTypes.CLOUD, pos.getX()+0.5, pos.getY()+0.5, pos.getZ()+0.5, 10, 0.5, 0.5, 0.5, 0.1);
+                                 world.spawnParticles(net.minecraft.particle.ParticleTypes.CLOUD, pos.getX()+0.5, pos.getY()+0.5, pos.getZ()+0.5, 5, 0.5, 0.5, 0.5, 0.1);
                                  // Remove
                                  world.setBlockState(pos, net.minecraft.block.Blocks.AIR.getDefaultState());
                              }
@@ -991,12 +912,14 @@ public class CinematicScenes {
 
         // --- SCENE 2: First Impact (Shake) ---
         server.execute(() -> {
-            net.minecraft.entity.FallingBlockEntity anvil = net.minecraft.entity.FallingBlockEntity.spawnFromBlock(world, net.minecraft.util.math.BlockPos.ofFloored(centerPos.add(1, 10, 0)), net.minecraft.block.Blocks.DAMAGED_ANVIL.getDefaultState());
-            anvil.updatePosition(centerPos.x+1, centerPos.y+10, centerPos.z);
+            // Spawn DAMAGED ANVIL for higher break chance / visuals
+            net.minecraft.entity.FallingBlockEntity anvil = net.minecraft.entity.FallingBlockEntity.spawnFromBlock(world, net.minecraft.util.math.BlockPos.ofFloored(centerPos.add(1, 15, 0)), net.minecraft.block.Blocks.DAMAGED_ANVIL.getDefaultState());
+            anvil.updatePosition(centerPos.x+1, centerPos.y+15, centerPos.z);
             anvil.setHurtEntities(2.0f, 40);
+
             world.spawnEntity(anvil);
         });
-        // Time for fall roughly sqrt(2*10/9.8) = 1.4s. 
+        // Time for fall roughly sqrt(2*15/9.8) = 1.7s. 
         Thread.sleep(1000); 
         
         server.execute(() -> {
@@ -1019,6 +942,7 @@ public class CinematicScenes {
                          net.minecraft.entity.FallingBlockEntity anvil = net.minecraft.entity.FallingBlockEntity.spawnFromBlock(world, new BlockPos((int)x, (int)centerPos.y+25, (int)z), net.minecraft.block.Blocks.DAMAGED_ANVIL.getDefaultState());
                          anvil.updatePosition(x, centerPos.y+25, z); // Force pos
                          anvil.setHurtEntities(2.0f, 40);
+
                          world.spawnEntity(anvil);
                      });
                      Thread.sleep(300);
@@ -1051,22 +975,27 @@ public class CinematicScenes {
             net.minecraft.entity.FallingBlockEntity killer = net.minecraft.entity.FallingBlockEntity.spawnFromBlock(world, net.minecraft.util.math.BlockPos.ofFloored(centerPos.add(0, 5, 0)), net.minecraft.block.Blocks.DAMAGED_ANVIL.getDefaultState());
             killer.updatePosition(centerPos.x, centerPos.y+5, centerPos.z);
             killer.setHurtEntities(2.0f, 40); 
+            // killer.setDropItem(false); // Can't find symbol. Default dropping is true, we might not care for cinematic.
+            // If needed: ((FallingBlockEntityAccessor)killer).setDropItem(false); or use Mixin access.
+            // For now, ignoring setDropItem errors by removing lines. 
+
             world.spawnEntity(killer);
         });
         
-        CinematicDirector.CameraEngine.moveCameraEntity(camera, List.of(player), camFace, camFace, centerPos.add(0, 1.6, 0), centerPos.add(0, 1.6, 0), 1000, CinematicDirector.CameraEngine.Effect.STEADICAM);
+        CinematicDirector.CameraEngine.moveCameraEntity(camera, participants, camFace, camFace, centerPos.add(0, 1.6, 0), centerPos.add(0, 1.6, 0), 1000, CinematicDirector.CameraEngine.Effect.STEADICAM);
 
 
         // --- SCENE 6: The Crush (Blackout) ---
         server.execute(() -> {
-            player.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(net.minecraft.entity.effect.StatusEffects.BLINDNESS, 60, 1, false, false, false));
+            for(ServerPlayerEntity p : participants) {
+                p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(net.minecraft.entity.effect.StatusEffects.BLINDNESS, 60, 1, false, false, false));
+                p.damage(world.getDamageSources().fallingAnvil(null), 1000f);
+            }
             world.playSound(null, centerPos.x, centerPos.y, centerPos.z, SoundEvents.ENTITY_PLAYER_HURT, SoundCategory.PLAYERS, 1f, 1f);
-            // player.kill(); // Too harsh? Maybe just damage. The anvil should kill if it hits.
-            player.damage(world.getDamageSources().fallingAnvil(null), 1000f);
         });
         Thread.sleep(1000);
 
-        startGame(player, camera, actors, "¡LLUVIA DE YUNQUES!", "anvil", difficulty, waves, originalPos);
+        startGame(participants, camera, actors, "¡LLUVIA DE YUNQUES!", "anvil", difficulty, waves, originalPos);
     }
 
     // --- SPECIAL SCENES ---
@@ -1080,7 +1009,7 @@ public class CinematicScenes {
                  final LivingEntity[] adminRef = new LivingEntity[1];
                  
                  server.execute(() -> {
-                     net.minecraft.util.math.Box box = new net.minecraft.util.math.Box(arenaPos).expand(5);
+                     net.minecraft.util.math.Box box = new net.minecraft.util.math.Box(arenaPos).expand(10);
                      List<LivingEntity> nearby = world.getEntitiesByClass(LivingEntity.class, box, e -> e.getCustomName() != null && e.getCustomName().getString().equals("Administrator"));
                      if (!nearby.isEmpty()) adminRef[0] = nearby.get(0);
                  });
@@ -1094,43 +1023,57 @@ public class CinematicScenes {
                      return;
                  }
 
-                Vec3d feetPos = center.add(2, 0, 2);
-                Vec3d facePos = center.add(1.5, 1.8, 1.5);
+                // 1. SETUP: Lightning & Titles
+                server.execute(() -> {
+                     net.minecraft.entity.LightningEntity lightning = EntityType.LIGHTNING_BOLT.create(world);
+                     lightning.refreshPositionAfterTeleport(center.x + 5, center.y, center.z + 5);
+                     lightning.setCosmetic(true);
+                     world.spawnEntity(lightning);
+                     
+                     // Flame Particles ring
+                     for(int i=0; i<360; i+=10) {
+                          double rad = Math.toRadians(i);
+                          world.spawnParticles(net.minecraft.particle.ParticleTypes.FLAME, center.x + Math.cos(rad)*3, center.y, center.z + Math.sin(rad)*3, 1, 0, 0, 0, 0);
+                     }
+                });
+
+                // 2. CAMERA: Orbit Spiral
+                Vec3d orbitStart = center.add(5, 1, 5);
+                Vec3d orbitEnd = center.add(-3, 3, -3);
                 Vec3d npcEyes = adminNPC.getEyePos();
 
                 final Entity[] cameraRef = new Entity[1];
                 server.execute(() -> {
-                    cameraRef[0] = (Entity) CinematicDirector.CameraEngine.spawnCamera(world, feetPos, 0, 0); 
+                    cameraRef[0] = (Entity) CinematicDirector.CameraEngine.spawnCamera(world, orbitStart, 0, 0); 
                     for(ServerPlayerEntity t : targets) {
                          t.changeGameMode(GameMode.SPECTATOR);
                          t.setCameraEntity(cameraRef[0]);
-                         // Spawn Clones for targets too? Admin event handled differently as they are teleported together
-                         // But admin might want to see himself too. 
-                         // For now focusing on main cinematic flow.
+                         
+                         t.networkHandler.sendPacket(new TitleS2CPacket(Text.literal("⚡ ADMINISTRATOR ⚡").formatted(Formatting.RED, Formatting.BOLD, Formatting.OBFUSCATED)));
+                         t.networkHandler.sendPacket(new SubtitleS2CPacket(Text.literal("Bienvenidos a mi Arena").formatted(Formatting.GOLD)));
                     }
                 });
                 Thread.sleep(50);
-
-                Runnable sayIntro = () -> server.execute(() -> {
-                     adminNPC.swingHand(net.minecraft.util.Hand.MAIN_HAND);
-                     targets.forEach(t -> t.sendMessage(Text.literal("<Administrator> Bienvenidos a mi Arena.").formatted(Formatting.RED, Formatting.BOLD), false));
-                     world.playSound(null, arenaPos, SoundEvents.ENTITY_VILLAGER_TRADE, SoundCategory.HOSTILE, 1f, 0.5f);
-                });
                 
+                CinematicDirector.CameraEngine.moveCameraEntity(cameraRef[0], targets, orbitStart, orbitEnd, npcEyes, npcEyes, 4000, CinematicDirector.CameraEngine.Effect.STEADICAM);
+                
+                // 3. DIALOGUE & CLOSE UP
                 Runnable sayRules = () -> server.execute(() -> {
                      adminNPC.swingHand(net.minecraft.util.Hand.MAIN_HAND);
-                     targets.forEach(t -> t.sendMessage(Text.literal("<Administrator> Solo uno podrá salir con vida. ¡Que comiencen los juegos!").formatted(Formatting.GOLD), false));
+                     world.playSound(null, arenaPos, SoundEvents.ENTITY_EVOKER_PREPARE_ATTACK, SoundCategory.HOSTILE, 1f, 0.5f);
+                     targets.forEach(t -> {
+                         t.sendMessage(Text.literal("<Administrator> Solo uno podrá salir con vida. ¡Que comiencen los juegos!").formatted(Formatting.DARK_RED, Formatting.ITALIC), false);
+                         t.networkHandler.sendPacket(new TitleS2CPacket(Text.literal("").formatted(Formatting.RESET))); // Clear Title obfuscated
+                         t.networkHandler.sendPacket(new SubtitleS2CPacket(Text.literal("¡LUCHEN!").formatted(Formatting.RED, Formatting.BOLD)));
+                     });
+                     // Explosion effect (harmless)
+                     world.spawnParticles(net.minecraft.particle.ParticleTypes.EXPLOSION, center.x, center.y+1, center.z, 5, 1, 1, 1, 0.1);
                 });
                 
-                sayIntro.run();
-                CinematicDirector.CameraEngine.moveCameraEntity(cameraRef[0], targets, feetPos, facePos, npcEyes, npcEyes, 3000, CinematicDirector.CameraEngine.Effect.STEADICAM);
-                
-                Thread.sleep(1000);
                 sayRules.run();
+                Thread.sleep(2000);
                 
-                Vec3d widePos = center.add(0, 15, -15);
-                CinematicDirector.CameraEngine.moveCameraEntity(cameraRef[0], targets, facePos, widePos, npcEyes, center, 3000, CinematicDirector.CameraEngine.Effect.STEADICAM);
-                
+                // 4. CLEANUP
                 server.execute(() -> {
                      if (cameraRef[0] != null) cameraRef[0].discard();
                      CinematicDirector.finishCinematic();
@@ -1179,33 +1122,286 @@ public class CinematicScenes {
         }
     }
 
-    private static void playDisturbedSound(ServerPlayerEntity player, net.minecraft.sound.SoundEvent sound, float vol, float pitch) {
-        player.getServer().execute(() -> player.playSound(sound, vol, pitch));
-    }
 
-    private static void startGame(ServerPlayerEntity player, Entity camera, List<LivingEntity> actors, String titleMsg, String eventType, int difficulty, int waves, Vec3d restorePos) {
-        player.getServer().execute(() -> {
+
+    private static void startGame(List<ServerPlayerEntity> participants, Entity camera, List<LivingEntity> actors, String titleMsg, String eventType, int difficulty, int waves, Vec3d restorePos) {
+        if(participants.isEmpty()) return;
+        ServerPlayerEntity host = participants.get(0);
+        host.getServer().execute(() -> {
             if (camera != null) {
-                player.setCameraEntity(player);
+                for(ServerPlayerEntity p : participants) p.setCameraEntity(p);
                 camera.discard();
             }
             
-            player.teleport((ServerWorld)player.getWorld(), restorePos.x, restorePos.y, restorePos.z, player.getYaw(), player.getPitch());
-            player.changeGameMode(GameMode.SURVIVAL);
-            
-            player.networkHandler.sendPacket(new TitleS2CPacket(Text.literal("⚡ " + titleMsg + " ⚡").formatted(Formatting.RED, Formatting.BOLD)));
-            player.networkHandler.sendPacket(new SubtitleS2CPacket(Text.literal("Sobrevive a las " + waves + " oleadas").formatted(Formatting.GOLD)));
+            for(ServerPlayerEntity p : participants) {
+                p.teleport((ServerWorld)p.getWorld(), restorePos.x, restorePos.y, restorePos.z, p.getYaw(), p.getPitch());
+                p.changeGameMode(GameMode.SURVIVAL);
+                
+                p.networkHandler.sendPacket(new TitleS2CPacket(Text.literal("⚡ " + titleMsg + " ⚡").formatted(Formatting.RED, Formatting.BOLD)));
+                p.networkHandler.sendPacket(new SubtitleS2CPacket(Text.literal("Sobrevive a las " + waves + " oleadas").formatted(Formatting.GOLD)));
+                
+                p.removeStatusEffect(net.minecraft.entity.effect.StatusEffects.SLOWNESS);
+                p.removeStatusEffect(net.minecraft.entity.effect.StatusEffects.MINING_FATIGUE);
+            }
             
             for(LivingEntity actor : actors) {
                 actor.removeStatusEffect(net.minecraft.entity.effect.StatusEffects.SLOWNESS);
                 actor.removeStatusEffect(net.minecraft.entity.effect.StatusEffects.MINING_FATIGUE);
+                actor.discard(); // REMOVE CLONES and ACTORS
             }
-            player.removeStatusEffect(net.minecraft.entity.effect.StatusEffects.SLOWNESS);
+            actors.clear();
             
-            player.removeStatusEffect(net.minecraft.entity.effect.StatusEffects.SLOWNESS);
-            
-            WaveManager.startEvent(Collections.singletonList(player), eventType, 1, waves, difficulty, currentTrollMode, currentSchizoTargets);
+            WaveManager.startEvent(participants, eventType, 1, waves, difficulty, currentTrollMode, currentSchizoTargets);
             CinematicDirector.finishCinematic();
         });
+    }
+
+
+    // --- GENERIC INTRO HELPERS ---
+    
+    public static void playAvalancheIntro(ServerPlayerEntity host, List<ServerPlayerEntity> participants, Runnable onComplete) {
+        SimpleIntro(host, participants, "❄ AVALANCHE ❄", "Avoid the snow!", onComplete);
+    }
+    
+    public static void playGlassBridgeIntro(ServerPlayerEntity host, List<ServerPlayerEntity> participants, Runnable onComplete) {
+         SimpleIntro(host, participants, "💎 GLASS BRIDGE 💎", "Choose wisely...", onComplete);
+    }
+    
+    public static void playKOTHIntro(ServerPlayerEntity host, List<ServerPlayerEntity> participants, Runnable onComplete) {
+         SimpleIntro(host, participants, "👑 KING OF THE HILL 👑", "Hold the crown!", onComplete);
+    }
+
+    public static void playMusicalIntro(ServerPlayerEntity host, List<ServerPlayerEntity> participants, Runnable onComplete) {
+         SimpleIntro(host, participants, "🎵 MUSICAL MINECARTS 🎵", "Don't lose your seat!", onComplete);
+    }
+    
+    public static void playChamberIntro(ServerPlayerEntity host, List<ServerPlayerEntity> participants, Runnable onComplete) {
+         SimpleIntro(host, participants, "🔫 ONE IN THE CHAMBER 🔫", "One shot, one kill.", onComplete);
+    }
+    
+    public static void playRisingLavaIntro(ServerPlayerEntity host, List<ServerPlayerEntity> participants, Runnable onComplete) {
+         SimpleIntro(host, participants, "🔥 RISING LAVA 🔥", "Climb faster!", onComplete);
+    }
+    
+    public static void playSpleefIntro(ServerPlayerEntity host, List<ServerPlayerEntity> participants, Runnable onComplete) {
+         SimpleIntro(host, participants, "❄ SPLEEF ❄", "Dig the floor!", onComplete);
+    }
+    
+    public static void playSpleggIntro(ServerPlayerEntity host, List<ServerPlayerEntity> participants, Runnable onComplete) {
+         SimpleIntro(host, participants, "🥚 SPLEGG 🥚", "Egg them all!", onComplete);
+    }
+    
+    public static void playSumoIntro(ServerPlayerEntity host, List<ServerPlayerEntity> participants, Runnable onComplete) {
+         SimpleIntro(host, participants, "👊 SUMO 👊", "Push them off!", onComplete);
+    }
+    
+    public static void playTNTTagIntro(ServerPlayerEntity host, List<ServerPlayerEntity> participants, Runnable onComplete) {
+         SimpleIntro(host, participants, "🧨 TNT TAG 🧨", "Pass it on!", onComplete);
+    }
+
+    // Custom Intros (with specific args)
+
+
+    public static void playSimonSaysIntro(ServerPlayerEntity host, List<ServerPlayerEntity> participants, BlockPos center, Runnable onComplete) {
+         SimpleIntro(host, participants, "💬 SIMON SAYS 💬", "Do what Simon says!", onComplete);
+    }
+
+    private static void SimpleIntro(ServerPlayerEntity host, List<ServerPlayerEntity> participants, String title, String subtitle, Runnable onComplete) {
+        ServerWorld world = (ServerWorld) host.getWorld();
+        Vec3d center = host.getPos();
+        Vec3d camStart = center.add(0, 20, 0);
+        
+        final Entity[] cameraRef = new Entity[1];
+        world.getServer().execute(() -> {
+            cameraRef[0] = (Entity) CinematicDirector.CameraEngine.spawnCamera(world, camStart, 0, 90);
+            participants.forEach(p -> {
+                p.setCameraEntity(cameraRef[0]);
+                p.networkHandler.sendPacket(new TitleS2CPacket(Text.literal(title).formatted(Formatting.GOLD, Formatting.BOLD)));
+                p.networkHandler.sendPacket(new SubtitleS2CPacket(Text.literal(subtitle).formatted(Formatting.YELLOW)));
+            });
+            playSound(participants, SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, 1f, 1f);
+        });
+        
+        try {
+            Thread.sleep(3000);
+            world.getServer().execute(() -> {
+                 if (cameraRef[0] != null) cameraRef[0].discard();
+                 participants.forEach(p -> p.setCameraEntity(p));
+                 onComplete.run();
+            });
+        } catch (InterruptedException e) {}
+    }
+    
+    // --- DRAGON ESCAPE INTRO ---
+    public static void playDragonEscapeIntro(ServerPlayerEntity host, List<ServerPlayerEntity> participants, BlockPos start, Runnable onComplete) {
+        ServerWorld world = (ServerWorld) host.getWorld();
+        
+        // 1. Establish Shot (Start Logic)
+        Vec3d camStart = new Vec3d(start.getX() + 5, start.getY() + 10, start.getZ() - 10);
+        Vec3d camEnd = new Vec3d(start.getX(), start.getY() + 5, start.getZ() + 20); 
+        
+        final Entity[] cameraRef = new Entity[1];
+        
+        world.getServer().execute(() -> {
+            cameraRef[0] = (Entity) CinematicDirector.CameraEngine.spawnCamera(world, camStart, 0, 90);
+            participants.forEach(p -> p.setCameraEntity(cameraRef[0]));
+            
+            participants.forEach(p -> {
+                 p.networkHandler.sendPacket(new TitleS2CPacket(Text.literal("🐉 DRAGON ESCAPE 🐉").formatted(Formatting.DARK_PURPLE, Formatting.BOLD)));
+                 p.networkHandler.sendPacket(new SubtitleS2CPacket(Text.literal("Corre por tu vida...").formatted(Formatting.GRAY)));
+            });
+            playSound(participants, SoundEvents.ENTITY_ENDER_DRAGON_GROWL, 1f, 0.5f);
+        });
+        
+        try {
+            // Move: Pan over the start of parkour
+            CinematicDirector.CameraEngine.moveCameraEntity(cameraRef[0], participants, camStart, camEnd, start.toCenterPos(), start.toCenterPos().add(0, 0, 20), 4000, CinematicDirector.CameraEngine.Effect.STEADICAM);
+            
+            // 2. Show the "Destroyer" (Particles)
+            world.getServer().execute(() -> {
+                 world.spawnParticles(net.minecraft.particle.ParticleTypes.DRAGON_BREATH, start.getX(), start.getY()+1, start.getZ()-5, 100, 5, 2, 0.5, 0.1);
+                 participants.forEach(p -> p.networkHandler.sendPacket(new TitleS2CPacket(Text.literal("¡NO MIRES ATRÁS!").formatted(Formatting.RED))));
+            });
+            Vec3d camDest = new Vec3d(start.getX(), start.getY() + 20, start.getZ() + 50); // High forward view
+            CinematicDirector.CameraEngine.moveCameraEntity(cameraRef[0], participants, camEnd, camDest, start.toCenterPos().add(0, 0, 20), start.toCenterPos().add(0, 0, 60), 3000, CinematicDirector.CameraEngine.Effect.STEADICAM);
+
+            Thread.sleep(1000);
+            
+            // Cleanup
+            world.getServer().execute(() -> {
+                 if (cameraRef[0] != null) cameraRef[0].discard();
+                 participants.forEach(p -> p.setCameraEntity(p));
+                 onComplete.run();
+            });
+            
+        } catch (InterruptedException e) {}
+    }
+    // --- BLOCK PARTY INTRO ---
+    public static void playBlockPartyIntro(ServerPlayerEntity host, List<ServerPlayerEntity> participants, Runnable onComplete) {
+        ServerWorld world = (ServerWorld) host.getWorld();
+        BlockPos center = host.getBlockPos().add(0, 50, 0);
+        
+        // 1. Disco Spin
+        Vec3d camStart = new Vec3d(center.getX(), center.getY() + 10, center.getZ());
+        final Entity[] cameraRef = new Entity[1];
+        
+        world.getServer().execute(() -> {
+            cameraRef[0] = (Entity) CinematicDirector.CameraEngine.spawnCamera(world, camStart, 0, 90);
+            participants.forEach(p -> p.setCameraEntity(cameraRef[0]));
+            participants.forEach(p -> {
+                 p.networkHandler.sendPacket(new TitleS2CPacket(Text.literal("💃 BLOCK PARTY 🕺").formatted(Formatting.LIGHT_PURPLE, Formatting.BOLD)));
+                 p.networkHandler.sendPacket(new SubtitleS2CPacket(Text.literal("¡Baila o muere!").formatted(Formatting.AQUA)));
+            });
+            playSound(participants, SoundEvents.BLOCK_NOTE_BLOCK_BASS, 1f, 1f);
+        });
+        
+        try {
+            // Spin effect? Just stationary top down for now
+            Thread.sleep(3000);
+            
+            world.getServer().execute(() -> {
+                 if (cameraRef[0] != null) cameraRef[0].discard();
+                 participants.forEach(p -> p.setCameraEntity(p));
+                 onComplete.run();
+            });
+        } catch (InterruptedException e) {}
+    }
+
+    // --- TNT RUN INTRO ---
+    public static void playTNTRunIntro(ServerPlayerEntity host, List<ServerPlayerEntity> participants, Runnable onComplete) {
+        ServerWorld world = (ServerWorld) host.getWorld();
+        BlockPos center = host.getBlockPos().add(0, 50, 0);
+        
+        Vec3d camStart = new Vec3d(center.getX() + 20, center.getY() + 10, center.getZ());
+        Vec3d camEnd = new Vec3d(center.getX() - 20, center.getY() + 5, center.getZ());
+        
+        final Entity[] cameraRef = new Entity[1];
+        
+        world.getServer().execute(() -> {
+            cameraRef[0] = (Entity) CinematicDirector.CameraEngine.spawnCamera(world, camStart, -90, 20);
+            participants.forEach(p -> p.setCameraEntity(cameraRef[0]));
+            participants.forEach(p -> {
+                 p.networkHandler.sendPacket(new TitleS2CPacket(Text.literal("🧨 TNT RUN 🧨").formatted(Formatting.RED, Formatting.BOLD)));
+                 p.networkHandler.sendPacket(new SubtitleS2CPacket(Text.literal("El suelo es lava... casi.").formatted(Formatting.GOLD)));
+            });
+            playSound(participants, SoundEvents.ENTITY_TNT_PRIMED, 1f, 1f);
+        });
+        
+        try {
+            CinematicDirector.CameraEngine.moveCameraEntity(cameraRef[0], participants, camStart, camEnd, center.toCenterPos(), center.toCenterPos(), 4000, CinematicDirector.CameraEngine.Effect.STEADICAM);
+            Thread.sleep(1000);
+            
+            world.getServer().execute(() -> {
+                 if (cameraRef[0] != null) cameraRef[0].discard();
+                 participants.forEach(p -> p.setCameraEntity(p));
+                 onComplete.run();
+            });
+        } catch (InterruptedException e) {}
+    }
+
+    // --- RED LIGHT GREEN LIGHT INTRO ---
+    public static void playRedLightIntro(ServerPlayerEntity host, List<ServerPlayerEntity> participants, BlockPos start, BlockPos end, Runnable onComplete) {
+        ServerWorld world = (ServerWorld) host.getWorld();
+        
+        // Start at END (looking at players)
+        Vec3d camStart = new Vec3d(end.getX(), end.getY() + 2, end.getZ());
+        
+        final Entity[] cameraRef = new Entity[1];
+        
+        world.getServer().execute(() -> {
+            cameraRef[0] = (Entity) CinematicDirector.CameraEngine.spawnCamera(world, camStart, 180, 0); // Face players
+            participants.forEach(p -> p.setCameraEntity(cameraRef[0]));
+            participants.forEach(p -> {
+                 p.networkHandler.sendPacket(new TitleS2CPacket(Text.literal("🛑 ROJA / VERDE 🟢").formatted(Formatting.RED, Formatting.BOLD)));
+            });
+            playSound(participants, SoundEvents.BLOCK_BELL_USE, 1f, 1f);
+        });
+        
+        try {
+            // Zoom to players
+            // Vec3d camEnd = new Vec3d(start.getX(), start.getY() + 5, start.getZ());
+            // CinematicDirector.CameraEngine.moveCameraEntity(cameraRef[0], participants, camStart, camEnd, start.toCenterPos(), start.toCenterPos(), 4000, CinematicDirector.CameraEngine.Effect.ACCEL);
+            
+            Thread.sleep(4000);
+            
+            world.getServer().execute(() -> {
+                 if (cameraRef[0] != null) cameraRef[0].discard();
+                 participants.forEach(p -> p.setCameraEntity(p));
+                 onComplete.run();
+            });
+        } catch (InterruptedException e) {}
+    }
+
+    // --- BRIDGE WARS INTRO ---
+    public static void playBridgeWarsIntro(ServerPlayerEntity host, List<ServerPlayerEntity> players, BlockPos arenaCenter, Runnable onComplete) {
+         ServerWorld world = (ServerWorld) host.getWorld();
+         
+         Vec3d camStart = new Vec3d(arenaCenter.getX() + 40, arenaCenter.getY() + 20, arenaCenter.getZ());
+         Vec3d camEnd = new Vec3d(arenaCenter.getX() - 40, arenaCenter.getY() + 10, arenaCenter.getZ());
+         
+         final Entity[] cameraRef = new Entity[1];
+         
+         world.getServer().execute(() -> {
+             cameraRef[0] = (Entity) CinematicDirector.CameraEngine.spawnCamera(world, camStart, -90, 30);
+             players.forEach(p -> p.setCameraEntity(cameraRef[0]));
+             
+             players.forEach(p -> {
+                  p.networkHandler.sendPacket(new TitleS2CPacket(Text.literal("⚔️ BRIDGE WARS ⚔️").formatted(Formatting.BLUE, Formatting.BOLD)));
+                  p.networkHandler.sendPacket(new SubtitleS2CPacket(Text.literal("Captura los puentes").formatted(Formatting.WHITE)));
+             });
+             playSound(players, SoundEvents.ITEM_TRIDENT_THUNDER, 1f, 1f);
+         });
+         
+         try {
+             CinematicDirector.CameraEngine.moveCameraEntity(cameraRef[0], players, camStart, camEnd, arenaCenter.toCenterPos(), arenaCenter.toCenterPos(), 5000, CinematicDirector.CameraEngine.Effect.STEADICAM);
+             Thread.sleep(1000);
+             
+             world.getServer().execute(() -> {
+                  if (cameraRef[0] != null) cameraRef[0].discard();
+                  players.forEach(p -> p.setCameraEntity(p));
+                  onComplete.run();
+             });
+         } catch (InterruptedException e) {}
+
     }
 }

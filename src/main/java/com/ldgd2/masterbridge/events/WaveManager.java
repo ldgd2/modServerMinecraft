@@ -78,6 +78,10 @@ public class WaveManager {
         currentParticipants.addAll(participants);
         eliminatedPlayers.clear();
         
+        // Music: Intro (Specific to wave type)
+        // Folder: waves/<type>/intro
+        com.ldgd2.masterbridge.music.MidiMusicSystem.getInstance(participants.get(0).getServer()).playPlaylist("waves/" + evenType, "intro", false, participants);
+
         // Troll Config
         isTrollMode = trollMode;
         schizoTargets.clear();

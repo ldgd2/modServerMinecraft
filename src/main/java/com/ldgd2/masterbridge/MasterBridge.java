@@ -76,6 +76,25 @@ public class MasterBridge implements ModInitializer {
             
             // Inicializar Sistema de Mercado
             MarketManager.init(server);
+            
+            // Inicializar Sistema de Instancias de Eventos (Multi-Instance Support)
+            // EventInstanceManager no necesita init(), es estático
+            System.out.println("[MasterBridge] EventInstanceManager initialized (multi-instance support)");
+            
+            // Initialize Game Modes
+            com.ldgd2.masterbridge.events.SpleefManager.init();
+            com.ldgd2.masterbridge.events.OneInTheChamberManager.init();
+            com.ldgd2.masterbridge.events.TNTRunManager.init();
+            com.ldgd2.masterbridge.events.BlockPartyManager.init();
+            com.ldgd2.masterbridge.events.SumoManager.init();
+            com.ldgd2.masterbridge.events.RisingLavaManager.init();
+            com.ldgd2.masterbridge.events.GlassBridgeManager.init();
+            
+            com.ldgd2.masterbridge.events.TNTTagManager.init();
+            com.ldgd2.masterbridge.events.KOTHManager.init();
+            com.ldgd2.masterbridge.events.SpleggManager.init();
+            com.ldgd2.masterbridge.events.AvalancheManager.init();
+            com.ldgd2.masterbridge.events.MusicalMinecartsManager.init();
 
             // Iniciar Servidor Web
             Thread webThread = new Thread(() -> {
@@ -122,14 +141,23 @@ public class MasterBridge implements ModInitializer {
             if (com.ldgd2.masterbridge.cinematic.CinematicController.getInstance() != null) {
                 com.ldgd2.masterbridge.cinematic.CinematicController.getInstance().shutdown();
             }
+            // Shutdown EventInstanceManager (cleanup all instances and thread pools)
+            com.ldgd2.masterbridge.events.EventInstanceManager.shutdown();
         });
 
         registerEvents();
         
-        // Register server tick event for cinematic updates
+        // Register server tick event for cinematic updates and event instance cleanup
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(server -> {
             if (com.ldgd2.masterbridge.cinematic.CinematicController.getInstance() != null) {
                 com.ldgd2.masterbridge.cinematic.CinematicController.getInstance().tick();
+            }
+            // Auto-cleanup de instancias abandonadas
+            com.ldgd2.masterbridge.events.EventInstanceManager.tick(server);
+            
+            // OGG Music System - handle playlist auto-advance
+            if (com.ldgd2.masterbridge.music.OggMusicSystem.getInstance() != null) {
+                com.ldgd2.masterbridge.music.OggMusicSystem.getInstance().tick();
             }
         });
     }

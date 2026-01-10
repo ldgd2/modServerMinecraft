@@ -169,6 +169,11 @@ public class RoutesHandler {
             });
         });
 
+        // --- MINIGAME CONTROL ---
+        app.post("/api/minigame/start", ctx -> {
+            new com.ldgd2.masterbridge.controllers.ChaosController(serverInstance).handleMinigame(ctx);
+        });
+
         // --- SERVER STATE ---
         app.get("/api/active-events", ctx -> {
             Map<String, Object> response = new java.util.HashMap<>();

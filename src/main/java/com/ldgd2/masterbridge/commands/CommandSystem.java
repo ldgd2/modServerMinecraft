@@ -1,17 +1,18 @@
 package com.ldgd2.masterbridge.commands;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.BiConsumer;
-import java.util.UUID;
-import java.util.ArrayList;
-import java.util.Collections;
 
 import com.ldgd2.masterbridge.controllers.CinematicDirector;
+import com.ldgd2.masterbridge.events.EventInstanceManager;
 import com.ldgd2.masterbridge.events.WaveManager;
 import com.ldgd2.masterbridge.network.ClientTracker;
 import com.ldgd2.masterbridge.systems.MarketManager;
@@ -124,23 +125,42 @@ public class CommandSystem {
             "$adminAbuse <participantes> <luchadores> [modo/pvp] (Usa 'all' o nombres separados por comas)", 
             this::handleAdminAbuse);
 
-        // Standard Event Starter
-        register("events", 
+        // Standard Event Starter (changed from "events" to "wavesystem" to avoid conflict)
+        register("wavesystem", 
             "Inicia un evento de oleadas estándar.", 
-            "$events <nombre> <mobs> <dif> <oleadas> [troll]", 
+            "$wavesystem <nombre> <mobs> <dif> <oleadas> [troll]", 
             this::handleEventCommand);
         
         // Stop
         register("stop", 
-            "Detiene el evento o cinemática actual.", 
-            "$stop [nombre_evento]", 
+            "Detiene el evento actual para TODOS los participantes.", 
+            "$stop", 
             this::handleStop);
+
+        // Exit (individual player exit from event instance)
+        register("exit", 
+            "Sale del evento actual sin cancelarlo para los demás participantes.", 
+            "$exit", 
+            this::handleExit);
+
+        // Events (list active instances)
+        register("events", 
+            "Muestra todos los eventos e instancias activas actualmente.", 
+            "$events", 
+            this::handleEvents);
 
         // Debug
         register("debug", 
             "Verifica la conexión del mod cliente.", 
             "$debug", 
-            this::handleDebug);
+            (p, args) -> {
+                boolean connected = ClientTracker.hasMod(p);
+                if (connected) {
+                    p.sendMessage(Text.literal("✓ Conectado correctamente al mod.").formatted(Formatting.GREEN), false);
+                } else {
+                    p.sendMessage(Text.literal("✗ No se detecta el mod en el cliente.").formatted(Formatting.RED), false);
+                }
+            });
     }
 
     private void registerNewCommands() {
@@ -245,6 +265,237 @@ public class CommandSystem {
             $test paranoia <nivel>
             """, 
             this::handleTest);
+            
+        register("minefield", "Inicia el evento Minefield.", "$minefield [jugadores]", (p, args) -> {
+             // Parse players if arg provided, else current player or all?
+             // Default to all online if no arg? Or just p?
+             // Let's use same parsing as adminabuse logic usually
+             List<ServerPlayerEntity> parts = new ArrayList<>();
+             if (args.length > 0) {
+                 parts.addAll(parsePlayerList(server, args[0]));
+             } else {
+                 parts.addAll(server.getPlayerManager().getPlayerList());
+             }
+             com.ldgd2.masterbridge.events.MinefieldManager.startEvent(p, parts);
+             p.sendMessage(Text.literal("Iniciando Minefield...").formatted(Formatting.GREEN), false);
+        });
+        
+        register("dragonescape", "Inicia el evento Dragon Escape.", "$dragonescape [jugadores]", (p, args) -> {
+             List<ServerPlayerEntity> parts = new ArrayList<>();
+             if (args.length > 0) {
+                 parts.addAll(parsePlayerList(server, args[0]));
+             } else {
+                 parts.addAll(server.getPlayerManager().getPlayerList());
+             }
+             com.ldgd2.masterbridge.events.DragonEscapeManager.startEvent(p, parts);
+             p.sendMessage(Text.literal("Iniciando Dragon Escape...").formatted(Formatting.GREEN), false);
+        });
+
+        register("simon", "Inicia el evento Simon Dice.", "$simon [jugadores]", (p, args) -> {
+             List<ServerPlayerEntity> parts = new ArrayList<>();
+             if (args.length > 0) {
+                 parts.addAll(parsePlayerList(server, args[0]));
+             } else {
+                 parts.addAll(server.getPlayerManager().getPlayerList());
+             }
+             com.ldgd2.masterbridge.events.SimonSaysManager.startEvent(p, parts);
+             p.sendMessage(Text.literal("Iniciando Simon Dice...").formatted(Formatting.GREEN), false);
+        });
+
+        register("bridgewars", "Inicia el evento Bridge Wars.", "$bridgewars [jugadores]", (p, args) -> {
+             List<ServerPlayerEntity> parts = new ArrayList<>();
+             if (args.length > 0) {
+                 parts.addAll(parsePlayerList(server, args[0]));
+             } else {
+                 parts.addAll(server.getPlayerManager().getPlayerList());
+             }
+             com.ldgd2.masterbridge.events.BridgeWarsManager.startEvent(p, parts);
+             p.sendMessage(Text.literal("Iniciando Bridge Wars...").formatted(Formatting.GREEN), false);
+        });
+
+        register("blockparty", "Inicia el evento Block Party.", "$blockparty [jugadores]", (p, args) -> {
+             List<ServerPlayerEntity> parts = new ArrayList<>();
+             if (args.length > 0) parts.addAll(parsePlayerList(server, args[0]));
+             else parts.addAll(server.getPlayerManager().getPlayerList());
+             
+             com.ldgd2.masterbridge.events.BlockPartyManager.startEvent(p, parts);
+             p.sendMessage(Text.literal("Iniciando Block Party...").formatted(Formatting.GREEN), false);
+        });
+
+        register("tntrun", "Inicia el evento TNT Run.", "$tntrun [jugadores]", (p, args) -> {
+             List<ServerPlayerEntity> parts = new ArrayList<>();
+             if (args.length > 0) parts.addAll(parsePlayerList(server, args[0]));
+             else parts.addAll(server.getPlayerManager().getPlayerList());
+             
+             com.ldgd2.masterbridge.events.TNTRunManager.startEvent(p, parts);
+             p.sendMessage(Text.literal("Iniciando TNT Run...").formatted(Formatting.GREEN), false);
+        });
+
+        register("redlight", "Inicia el evento Luz Roja, Luz Verde.", "$redlight [jugadores]", (p, args) -> {
+             List<ServerPlayerEntity> parts = new ArrayList<>();
+             if (args.length > 0) parts.addAll(parsePlayerList(server, args[0]));
+             else parts.addAll(server.getPlayerManager().getPlayerList());
+             
+             com.ldgd2.masterbridge.events.RedLightGreenLightManager.startEvent(p, parts);
+             p.sendMessage(Text.literal("Iniciando Luz Roja, Luz Verde...").formatted(Formatting.GREEN), false);
+        });
+
+        // --- MIDI SYSTEM ---
+        register("midi", "Reproductor MIDI avanzado.", 
+            """
+            $midi play <file>
+            $midi pause
+            $midi stop
+            $midi next
+            $midi loop <on/off>
+            $midi tempo <factor>
+            $midi list
+            """, 
+            (p, args) -> {
+                if (args.length < 1) {
+                    p.sendMessage(Text.literal("Uso: $midi <subcommand> [args]").formatted(Formatting.RED), false);
+                    return;
+                }
+                String sub = args[0].toLowerCase();
+                com.ldgd2.masterbridge.music.MidiMusicSystem ms = com.ldgd2.masterbridge.music.MidiMusicSystem.getInstance(p.getServer());
+                
+                switch(sub) {
+                    case "play" -> {
+                        if (args.length < 2) p.sendMessage(Text.literal("Especifica archivo.").formatted(Formatting.RED), false);
+                        else {
+                            String fileName = String.join(" ", Arrays.copyOfRange(args, 1, args.length));
+                            ms.play(fileName, p);
+                        }
+                    }
+                    case "queue" -> {
+                        if (args.length < 2) p.sendMessage(Text.literal("Especifica archivo.").formatted(Formatting.RED), false);
+                        else ms.queue(args[1], p);
+                    }
+                    case "pause" -> ms.pause();
+                    case "stop" -> ms.stop();
+                    case "next", "skip" -> ms.next();
+                    case "loop" -> {
+                         boolean on = args.length > 1 && (args[1].equals("on") || args[1].equals("true"));
+                         ms.setLoop(on);
+                    }
+                    case "tempo", "speed" -> {
+                        if (args.length < 2) return;
+                        try {
+                            float f = Float.parseFloat(args[1]);
+                            ms.setTempo(f);
+                        } catch(NumberFormatException e) { p.sendMessage(Text.literal("Número inválido").formatted(Formatting.RED), false); }
+                    }
+                    case "list" -> {
+                        p.sendMessage(Text.literal("--- Archivos MIDI ---").formatted(Formatting.GOLD), false);
+                        ms.listFiles().forEach(n -> 
+                            p.sendMessage(Text.literal("- " + n).formatted(Formatting.YELLOW)
+                            .styled(s -> s.withClickEvent(new net.minecraft.text.ClickEvent(net.minecraft.text.ClickEvent.Action.RUN_COMMAND, "$midi play " + n))), false)
+                        );
+                    }
+                    default -> p.sendMessage(Text.literal("Subcomando desconocido.").formatted(Formatting.RED), false);
+                }
+        });
+
+        // --- OGG MUSIC SYSTEM ---
+        register("ogg", "Reproductor OGG avanzado con efectos de sonido.", 
+            """
+            $ogg play <file>
+            $ogg pause
+            $ogg stop
+            $ogg next
+            $ogg previous (prev)
+            $ogg volume <0.0-2.0>
+            $ogg pitch <0.5-2.0>
+            $ogg speed <0.25-2.0> (slow motion/fast forward)
+            $ogg list
+            $ogg refresh (reload sound files)
+            $ogg status
+            """, 
+            (p, args) -> {
+                if (args.length < 1) {
+                    p.sendMessage(Text.literal("Uso: $ogg <subcommand> [args]").formatted(Formatting.RED), false);
+                    return;
+                }
+                String sub = args[0].toLowerCase();
+                com.ldgd2.masterbridge.music.OggMusicSystem os = com.ldgd2.masterbridge.music.OggMusicSystem.getInstance(p.getServer());
+                
+                switch(sub) {
+                    case "play" -> {
+                        if (args.length < 2) p.sendMessage(Text.literal("Especifica archivo.").formatted(Formatting.RED), false);
+                        else {
+                            String fileName = String.join(" ", Arrays.copyOfRange(args, 1, args.length));
+                            os.play(fileName, p);
+                        }
+                    }
+                    case "pause", "resume" -> os.pause();
+                    case "stop" -> os.stop();
+                    case "next", "skip" -> os.next();
+                    case "previous", "prev", "back" -> os.previous();
+                    case "volume", "vol" -> {
+                        if (args.length < 2) {
+                            p.sendMessage(Text.literal("Volumen actual: " + String.format("%.0f%%", os.getVolume() * 100)).formatted(Formatting.AQUA), false);
+                        } else {
+                            try {
+                                float v = Float.parseFloat(args[1]);
+                                os.setVolume(v);
+                            } catch(NumberFormatException e) { 
+                                p.sendMessage(Text.literal("Número inválido (0.0-2.0)").formatted(Formatting.RED), false); 
+                            }
+                        }
+                    }
+                    case "pitch" -> {
+                        if (args.length < 2) {
+                            p.sendMessage(Text.literal("Pitch actual: " + String.format("%.2f", os.getPitch())).formatted(Formatting.AQUA), false);
+                        } else {
+                            try {
+                                float pitch = Float.parseFloat(args[1]);
+                                os.setPitch(pitch);
+                            } catch(NumberFormatException e) { 
+                                p.sendMessage(Text.literal("Número inválido (0.5-2.0)").formatted(Formatting.RED), false); 
+                            }
+                        }
+                    }
+                    case "speed", "tempo" -> {
+                        if (args.length < 2) {
+                            p.sendMessage(Text.literal("Velocidad actual: " + String.format("%.2fx", os.getSpeed())).formatted(Formatting.AQUA), false);
+                        } else {
+                            try {
+                                float speed = Float.parseFloat(args[1]);
+                                os.setSpeed(speed);
+                            } catch(NumberFormatException e) { 
+                                p.sendMessage(Text.literal("Número inválido (0.25-2.0)").formatted(Formatting.RED), false); 
+                            }
+                        }
+                    }
+                    case "list" -> {
+                        p.sendMessage(Text.literal("--- Archivos OGG ---").formatted(Formatting.GOLD), false);
+                        List<String> files = os.listFiles();
+                        if (files.isEmpty()) {
+                            p.sendMessage(Text.literal("No hay archivos OGG registrados.").formatted(Formatting.YELLOW), false);
+                            p.sendMessage(Text.literal("Coloca archivos .ogg en: server_config/masterbridge/music/").formatted(Formatting.GRAY), false);
+                        } else {
+                            files.forEach(n -> 
+                                p.sendMessage(Text.literal("♪ " + n).formatted(Formatting.AQUA)
+                                .styled(s -> s.withClickEvent(new net.minecraft.text.ClickEvent(net.minecraft.text.ClickEvent.Action.RUN_COMMAND, "$ogg play " + n.substring(n.lastIndexOf('/') + 1)))), false)
+                            );
+                        }
+                    }
+                    case "refresh", "reload" -> {
+                        os.refreshSounds();
+                        p.sendMessage(Text.literal("✓ Archivos de sonido recargados.").formatted(Formatting.GREEN), false);
+                    }
+                    case "status", "info" -> {
+                        p.sendMessage(Text.literal("=== Estado del Reproductor OGG ===").formatted(Formatting.GOLD), false);
+                        p.sendMessage(Text.literal("Canción: " + os.getCurrentTrack()).formatted(Formatting.YELLOW), false);
+                        p.sendMessage(Text.literal("Estado: " + (os.isPaused() ? "⏸ Pausado" : (os.isPlaying() ? "▶ Reproduciendo" : "⏹ Detenido"))).formatted(Formatting.AQUA), false);
+                        p.sendMessage(Text.literal("Volumen: " + String.format("%.0f%%", os.getVolume() * 100)).formatted(Formatting.GRAY), false);
+                        p.sendMessage(Text.literal("Pitch: " + String.format("%.2f", os.getPitch())).formatted(Formatting.GRAY), false);
+                        p.sendMessage(Text.literal("Velocidad: " + String.format("%.2fx", os.getSpeed())).formatted(Formatting.GRAY), false);
+                        p.sendMessage(Text.literal("Lista: " + os.getCurrentTrackNumber() + "/" + os.getPlaylistSize()).formatted(Formatting.GRAY), false);
+                    }
+                    default -> p.sendMessage(Text.literal("Subcomando desconocido.").formatted(Formatting.RED), false);
+                }
+        });
     }
 
     // ==================== HANDLERS ====================
@@ -372,7 +623,6 @@ public class CommandSystem {
             // But wait, what if some are offline?
             // We need to tp online players.
             
-            List<UUID> toRemove = new ArrayList<>();
             
             for (Map.Entry<UUID, PositionData> entry : savedPositions.entrySet()) {
                 ServerPlayerEntity p = server.getPlayerManager().getPlayer(entry.getKey());
@@ -478,7 +728,7 @@ public class CommandSystem {
                     player.sendMessage(Text.literal("Uso: $test wave <mob> <cantidad>").formatted(Formatting.RED), false);
                     return;
                 }
-                String mob = args[1]; // No se usa directamente en esta version simplificada, WaveManager usa eventos predefinidos.
+                // String mob = args[1]; // Unused - WaveManager uses predefined events currently
                 // Sin embargo, para testear, podríamos intentar forzar un evento custom o simplemente llamar a un evento existente.
                 // Como el sistema actual de WaveManager no parece soportar "spawn arbitrario" comando publico facilmente sin definicion de evento,
                 // usaremos el comando de eventos normal internamente.
@@ -501,39 +751,164 @@ public class CommandSystem {
                  player.sendMessage(Text.literal("Sistema de Paranoia no accesible estáticamente por ahora.").formatted(Formatting.YELLOW), false);
                  break;
 
+            case "parser":
+                 String[] parserArgs = new String[args.length - 1];
+                 System.arraycopy(args, 1, parserArgs, 0, args.length - 1);
+                 
+                 EventArgs parsed = parseEventArgs(parserArgs);
+                 player.sendMessage(Text.literal("=== Parser Debug ===").formatted(Formatting.GOLD), false);
+                 player.sendMessage(Text.literal("Input: " + Arrays.toString(parserArgs)).formatted(Formatting.GRAY), false);
+                 player.sendMessage(Text.literal("Core: " + Arrays.toString(parsed.coreArgs())).formatted(Formatting.YELLOW), false);
+                 player.sendMessage(Text.literal("Troll: " + parsed.trollMode()).formatted(parsed.trollMode() ? Formatting.GREEN : Formatting.RED), false);
+                 player.sendMessage(Text.literal("Schizo: " + parsed.schizoTargets()).formatted(Formatting.AQUA), false);
+                 break;
+
             default:
                 player.sendMessage(Text.literal("Subcomando desconocido: " + sub).formatted(Formatting.RED), false);
         }
     }
 
-    private void handleDebug(ServerPlayerEntity player, String[] args) {
-        boolean hasMod = ClientTracker.hasMod(player);
-        if (hasMod) {
-            player.sendMessage(Text.literal("✓ Client connected & verified.").formatted(Formatting.GREEN), false);
-        } else {
-            player.sendMessage(Text.literal("✗ Client NOT detected. (Is mod installed?)").formatted(Formatting.RED), false);
-            player.sendMessage(Text.literal("⚠ Animations will NOT work.").formatted(Formatting.YELLOW), false);
+    private void handleStop(ServerPlayerEntity player, String[] args) {
+        // New EventInstanceManager-aware $stop command
+        // Stops the event instance for ALL participants
+        
+        EventInstanceManager.EventInstance instance = EventInstanceManager.getPlayerInstance(player);
+        if (instance == null) {
+            // Fallback to legacy system
+            String eventName = args.length > 0 ? args[0] : null;
+            
+            String activeCinematic = CinematicDirector.getCurrentCinematicName();
+            String activeWave = WaveManager.getCurrentEventType();
+            
+            if (eventName != null) {
+                boolean matchCinematic = !activeCinematic.isEmpty() && activeCinematic.equalsIgnoreCase(eventName);
+                boolean matchWave = !activeWave.isEmpty() && activeWave.equalsIgnoreCase(eventName);
+                
+                if (!matchCinematic && !matchWave) {
+                     player.sendMessage(Text.literal("El evento '" + eventName + "' no está activo.").formatted(Formatting.RED), false);
+                     return;
+                }
+            }
+            
+            CinematicDirector.stopCurrentEvent(player);
+            player.sendMessage(Text.literal("Se ha solicitado detener el evento.").formatted(Formatting.YELLOW), false);
+            return;
+        }
+        
+        // Permission check: Only owner or OP can stop
+        if (!instance.owner.equals(player) && !player.hasPermissionLevel(2)) {
+            player.sendMessage(Text.literal("Solo el creador del evento puede detenerlo (o un OP).")
+                .formatted(Formatting.RED), false);
+            return;
+        }
+        
+        // Notify all participants before stopping
+        instance.broadcast(
+            Text.literal("⚠ El evento ha sido cancelado por " + player.getName().getString())
+                .formatted(Formatting.RED, Formatting.BOLD)
+        );
+        
+        // Stop the instance
+        EventInstanceManager.stopInstance(instance.instanceId);
+        
+        player.sendMessage(Text.literal("✓ Evento detenido y limpiado para todos los participantes.")
+            .formatted(Formatting.GREEN), false);
+    }
+
+    private void handleExit(ServerPlayerEntity player, String[] args) {
+        // New $exit command - individual player exit from event instance
+        
+        EventInstanceManager.EventInstance instance = EventInstanceManager.getPlayerInstance(player);
+        if (instance == null) {
+            player.sendMessage(Text.literal("No estás en ningún evento actualmente.")
+                .formatted(Formatting.RED), false);
+            return;
+        }
+        
+        String eventType = instance.eventType;
+        int remainingPlayers = instance.getAllPlayers().size() - 1;
+        
+        // Exit the player
+        EventInstanceManager.exitPlayer(player);
+        
+        player.sendMessage(
+            Text.literal("✓ Has salido del evento ").formatted(Formatting.GREEN)
+                .append(Text.literal(eventType).formatted(Formatting.YELLOW))
+                .append(Text.literal(". Los demás continúan (" + remainingPlayers + " jugadores restantes).").formatted(Formatting.GREEN))
+        );
+        
+        // Notify remaining players
+        if (remainingPlayers > 0) {
+            instance.broadcast(
+                Text.literal("⚠ " + player.getName().getString() + " ha salido del evento.")
+                    .formatted(Formatting.YELLOW)
+            );
         }
     }
 
-    private void handleStop(ServerPlayerEntity player, String[] args) {
-        String eventName = args.length > 0 ? args[0] : null;
+    private void handleEvents(ServerPlayerEntity player, String[] args) {
+        // New $events command - list all active event instances
         
-        String activeCinematic = CinematicDirector.getCurrentCinematicName();
-        String activeWave = WaveManager.getCurrentEventType();
+        List<EventInstanceManager.EventInstance> instances = EventInstanceManager.getAllInstances();
         
-        if (eventName != null) {
-            boolean matchCinematic = !activeCinematic.isEmpty() && activeCinematic.equalsIgnoreCase(eventName);
-            boolean matchWave = !activeWave.isEmpty() && activeWave.equalsIgnoreCase(eventName);
+        player.sendMessage(
+            Text.literal("=== EVENTOS ACTIVOS ===")
+                .formatted(Formatting.GOLD, Formatting.BOLD), 
+            false
+        );
+        
+        if (instances.isEmpty()) {
+            player.sendMessage(
+                Text.literal("No hay eventos activos actualmente.")
+                    .formatted(Formatting.GRAY), 
+                false
+            );
+            return;
+        }
+        
+        for (EventInstanceManager.EventInstance inst : instances) {
+            long durationMinutes = java.time.Duration.between(inst.startTime, java.time.Instant.now()).toMinutes();
             
-            if (!matchCinematic && !matchWave) {
-                 player.sendMessage(Text.literal("El evento '" + eventName + "' no está activo.").formatted(Formatting.RED), false);
-                 return;
+            Text message = Text.literal("▸ ").formatted(Formatting.YELLOW)
+                .append(Text.literal(inst.eventType).formatted(Formatting.AQUA, Formatting.BOLD))
+                .append(Text.literal(" por ").formatted(Formatting.GRAY))
+                .append(Text.literal(inst.owner.getName().getString()).formatted(Formatting.WHITE))
+                .append(Text.literal(" (").formatted(Formatting.GRAY))
+                .append(Text.literal(inst.getParticipants().size() + " jugadores").formatted(Formatting.GREEN))
+                .append(Text.literal(", ").formatted(Formatting.GRAY))
+                .append(Text.literal(durationMinutes + " min").formatted(Formatting.YELLOW))
+                .append(Text.literal(")").formatted(Formatting.GRAY));
+            
+            player.sendMessage(message, false);
+            
+            // Show player names if small group
+            if (inst.getAllPlayers().size() <= 5) {
+                String playerNames = inst.getAllPlayers().stream()
+                    .map(p -> p.getName().getString())
+                    .collect(java.util.stream.Collectors.joining(", "));
+                player.sendMessage(
+                    Text.literal("  Jugadores: ").formatted(Formatting.DARK_GRAY)
+                        .append(Text.literal(playerNames).formatted(Formatting.GRAY)),
+                    false
+                );
             }
         }
         
-        CinematicDirector.stopCurrentEvent(player);
-        player.sendMessage(Text.literal("Se ha solicitado detener el evento.").formatted(Formatting.YELLOW), false);
+        player.sendMessage(
+            Text.literal("Total: " + instances.size() + " evento(s)")
+                .formatted(Formatting.DARK_AQUA), 
+            false
+        );
+        
+        // Show stats if player has permission
+        if (player.hasPermissionLevel(2)) {
+            player.sendMessage(Text.literal(""), false); // Blank line
+            player.sendMessage(
+                Text.literal("Debug: ").formatted(Formatting.DARK_GRAY)
+                    .append(Text.literal(EventInstanceManager.getStats()).formatted(Formatting.GRAY)),
+                false
+            );
+        }
     }
 
     private void handleAdminAbuse(ServerPlayerEntity admin, String[] args) {
@@ -562,7 +937,13 @@ public class CommandSystem {
             return;
         }
 
-        String mode = parsed.coreArgs().length > 2 ? parsed.coreArgs()[2] : "5";
+        String mode = parsed.coreArgs().length > 2 ? parsed.coreArgs()[2] : "pve";
+        com.ldgd2.masterbridge.events.GlassBridgeManager.stop();
+        com.ldgd2.masterbridge.events.TNTTagManager.stop();
+        com.ldgd2.masterbridge.events.KOTHManager.stop();
+        com.ldgd2.masterbridge.events.SpleggManager.stop();
+        com.ldgd2.masterbridge.events.AvalancheManager.stop();
+        com.ldgd2.masterbridge.events.MusicalMinecartsManager.stop();
         com.ldgd2.masterbridge.events.SpecialEventManager.startAdminAbuseEvent(admin, participants, fighters, mode, parsed.trollMode(), parsed.schizoTargets());
     }
 
@@ -611,17 +992,39 @@ public class CommandSystem {
     private void handleUniqueEvent(ServerPlayerEntity player, String[] args, String type) {
         EventArgs parsed = parseEventArgs(args);
         int waves = (int) (Math.random() * 15) + 1;
+        List<ServerPlayerEntity> participants = new ArrayList<>();
         
         if (parsed.coreArgs().length > 0) {
+            String firstArg = parsed.coreArgs()[0];
             try {
-                waves = Integer.parseInt(parsed.coreArgs()[0]);
+                // Try to parse first arg as waves count
+                waves = Integer.parseInt(firstArg);
+                // If successful, participants = sender only
+                participants.add(player);
+                
             } catch (NumberFormatException e) {
-                player.sendMessage(Text.literal("Error: Oleadas debe ser número.").formatted(Formatting.RED), false);
-                return;
+                // If not a number, assume it's a player list
+                participants.addAll(parsePlayerList(player.getServer(), firstArg));
+                
+                // If we have a second arg, it might be waves
+                if (parsed.coreArgs().length > 1) {
+                    try {
+                        waves = Integer.parseInt(parsed.coreArgs()[1]);
+                    } catch (NumberFormatException ignored) {
+                        // Ignore if 2nd arg isn't number
+                    }
+                }
             }
+        } else {
+             participants.add(player);
         }
-        CinematicDirector.playEventCinematic(type, player, 5, waves, parsed.trollMode(), parsed.schizoTargets());
-        player.sendMessage(Text.literal("Iniciando evento especial: " + type).formatted(Formatting.GREEN), false);
+        
+        if (participants.isEmpty()) {
+             participants.add(player); // Fallback
+        }
+
+        CinematicDirector.playEventCinematic(type, participants, 5, waves, parsed.trollMode(), parsed.schizoTargets());
+        player.sendMessage(Text.literal("Iniciando evento especial: " + type + " (" + participants.size() + " jugadores)").formatted(Formatting.GREEN), false);
     }
 
     private void handleEventStart(ServerPlayerEntity player, String[] args) {
@@ -756,10 +1159,10 @@ public class CommandSystem {
     }
     
     private boolean isBoolean(String s) {
-        return s.equals("1") || s.equals("0") || s.equals("true") || s.equals("false") || s.equals("troll");
+        return s.equalsIgnoreCase("true") || s.equalsIgnoreCase("false") || s.equalsIgnoreCase("troll");
     }
     
     private boolean parseBoolean(String s) {
-        return s.equals("1") || s.equals("true") || s.equals("troll");
+        return s.equalsIgnoreCase("true") || s.equalsIgnoreCase("troll");
     }
 }

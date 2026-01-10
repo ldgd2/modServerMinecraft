@@ -20,6 +20,7 @@ import net.minecraft.world.GameMode;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class LootRoomManager {
 
@@ -123,6 +124,8 @@ public class LootRoomManager {
             spawnFloatingText(world, chestPos.up(), "Cofre de " + player.getName().getString(), Formatting.GOLD);
             
             // 5. Teleport Player
+            player.changeGameMode(GameMode.ADVENTURE);
+            player.removeStatusEffect(net.minecraft.entity.effect.StatusEffects.INVISIBILITY); // Clear any lingering effects
             player.teleport(world, chestPos.getX(), chestPos.getY(), chestPos.getZ() + 2, 180, 0);
             player.sendMessage(Text.literal("¡Felicidades! Aquí tienes tu recompensa.").formatted(Formatting.GOLD), false);
         }
@@ -158,19 +161,24 @@ public class LootRoomManager {
     
     private static void startExitMonitor(ServerWorld world, BlockPos exitPos, List<ServerPlayerEntity> players, Runnable onExitAction) {
         new Thread(() -> {
-            boolean active = true;
-            while(active) {
+            AtomicBoolean active = new AtomicBoolean(true);
+            while(active.get()) {
                 try { Thread.sleep(500); } catch (InterruptedException e) {}
                 
-                final boolean[] anyoneLeft = {false};
-                
                 world.getServer().execute(() -> {
+                    if (!active.get()) return; 
+
                     boolean allExited = true;
                     for (ServerPlayerEntity p : players) {
                         if (p.isDisconnected()) continue;
                         
-                        // Check distance to exit
-                        if (p.squaredDistanceTo(exitPos.toCenterPos()) < 2.0 || 
+                        // ENFORCE ADVENTURE MODE (Anti-Bug)
+                        if (p.interactionManager.getGameMode() == GameMode.SPECTATOR) {
+                            p.changeGameMode(GameMode.ADVENTURE);
+                        }
+
+                        // Check distance to exit (3 block radius = 9.0 squared)
+                        if (p.squaredDistanceTo(exitPos.toCenterPos()) < 9.0 || 
                             world.getBlockState(p.getBlockPos().down()).getBlock() == Blocks.LIME_CONCRETE) {
                             
                             // Player exited
@@ -178,19 +186,17 @@ public class LootRoomManager {
                             
                             // Restore them
                             InventoryManager.restoreInventory(p);
-                            onExitAction.run(); // This might need to be per-player or global. 
-                            // For simplicity, let's just teleport this specific player out safely.
-                            // But onExitAction was passed as a generic cleanup. 
-                            // We should probably just tp them out here directly.
                             teleportOut(p, world);
                         } else {
-                            if (p.getY() > 0) allExited = false; // Player still in room (assuming room is high up or distinct)
+                            if (p.getY() > 0) allExited = false; // Player still in room
                         }
                     }
+                    
+                    if (allExited) {
+                        onExitAction.run();
+                        active.set(false);
+                    }
                 });
-                
-                // If everyone is gone (or timeout), stop.
-                // For now, simple loop. Logic needs refinement for robust exiting.
             }
         }).start();
     }

@@ -1,0 +1,215 @@
+{
+  "_comment": "MasterBridge Custom Sounds - This file defines all custom music and sound effects for events and minigames",
+  
+  "minigames.dragonescape.intro.dragon_roar": {
+    "sounds": [
+      {
+        "name": "masterbridge:minigames/dragonescape/intro/dragon_roar",
+        "stream": true
+      }
+    ]
+  },
+  "minigames.dragonescape.gameplay.epic_chase": {
+    "sounds": [
+      {
+        "name": "masterbridge:minigames/dragonescape/gameplay/epic_chase",
+        "stream": true
+      }
+    ]
+  },
+  
+  "minigames.tntrun.intro.suspense": {
+    "sounds": [
+      {
+        "name": "masterbridge:minigames/tntrun/intro/suspense",
+        "stream": true
+      }
+    ]
+  },
+  "minigames.tntrun.gameplay.adrenaline": {
+    "sounds": [
+      {
+        "name": "masterbridge:minigames/tntrun/gameplay/adrenaline",
+        "stream": true
+      }
+    ]
+  },
+  
+  "minigames.splegg.intro.silly": {
+    "sounds": [
+      {
+        "name": "masterbridge:minigames/splegg/intro/silly",
+        "stream": true
+      }
+    ]
+  },
+  "minigames.splegg.gameplay.fun": {
+    "sounds": [
+      {
+        "name": "masterbridge:minigames/splegg/gameplay/fun",
+        "stream": true
+      }
+    ]
+  },
+  
+  "minigames.bridgewars.intro.battle": {
+    "sounds": [
+      {
+        "name": "masterbridge:minigames/bridgewars/intro/battle",
+        "stream": true
+      }
+    ]
+  },
+  "minigames.bridgewars.gameplay.war": {
+    "sounds": [
+      {
+        "name": "masterbridge:minigames/bridgewars/gameplay/war",
+        "stream": true
+      }
+    ]
+  },
+  
+  "minigames.tnttag.intro.panic": {
+    "sounds": [
+      {
+        "name": "masterbridge:minigames/tnttag/intro/panic",
+        "stream": true
+      }
+    ]
+  },
+  "minigames.tnttag.gameplay.chaos": {
+    "sounds": [
+      {
+        "name": "masterbridge:minigames/tnttag/gameplay/chaos",
+        "stream": true
+      }
+    ]
+  },
+  
+  "minigames.simonsays.intro.educational": {
+    "sounds": [
+      {
+        "name": "masterbridge:minigames/simonsays/intro/educational",
+        "stream": true
+      }
+    ]
+  },
+  "minigames.simonsays.gameplay.memory": {
+    "sounds": [
+      {
+        "name": "masterbridge:minigames/simonsays/gameplay/memory",
+        "stream": true
+      }
+    ]
+  },
+  
+  "minigames.glassbridge.intro.mystery": {
+    "sounds": [
+      {
+        "name": "masterbridge:minigames/glassbridge/intro/mystery",
+        "stream": true
+      }
+    ]
+  },
+  "minigames.glassbridge.gameplay.tension": {
+    "sounds": [
+      {
+        "name": "masterbridge:minigames/glassbridge/gameplay/tension",
+        "stream": true
+      }
+    ]
+  },
+  
+  "minigames.koth.intro.conquest": {
+    "sounds": [
+      {
+        "name": "masterbridge:minigames/koth/intro/conquest",
+        "stream": true
+      }
+    ]
+  },
+  "minigames.koth.gameplay.domination": {
+    "sounds": [
+      {
+        "name": "masterbridge:minigames/koth/gameplay/domination",
+        "stream": true
+      }
+    ]
+  },
+  
+  "minigames.oneinthechamber.intro.western": {
+    "sounds": [
+      {
+        "name": "masterbridge:minigames/oneinthechamber/intro/western",
+        "stream": true
+      }
+    ]
+  },
+  "minigames.oneinthechamber.gameplay.showdown": {
+    "sounds": [
+      {
+        "name": "masterbridge:minigames/oneinthechamber/gameplay/showdown",
+        "stream": true
+      }
+    ]
+  },
+  
+  "minigames.minefield.intro.danger": {
+    "sounds": [
+      {
+        "name": "masterbridge:minigames/minefield/intro/danger",
+        "stream": true
+      }
+    ]
+  },
+  "minigames.minefield.gameplay.careful": {
+    "sounds": [
+      {
+        "name": "masterbridge:minigames/minefield/gameplay/careful",
+        "stream": true
+      }
+    ]
+  },
+  
+  "waves.apocalypse.intro.doomsday": {
+    "sounds": [
+      {
+        "name": "masterbridge:waves/apocalypse/intro/doomsday",
+        "stream": true
+      }
+    ]
+  },
+  "waves.apocalypse.gameplay.survival": {
+    "sounds": [
+      {
+        "name": "masterbridge:waves/apocalypse/gameplay/survival",
+        "stream": true
+      }
+    ]
+  },
+  
+  "events.admin_abuse.intro.boss": {
+    "sounds": [
+      {
+        "name": "masterbridge:events/admin_abuse/intro/boss",
+        "stream": true
+      }
+    ]
+  },
+  "events.admin_abuse.gameplay.battle": {
+    "sounds": [
+      {
+        "name": "masterbridge:events/admin_abuse/gameplay/battle",
+        "stream": true
+      }
+    ]
+  },
+  "events.admin_abuse.loot.victory": {
+    "sounds": [
+      {
+        "name": "masterbridge:events/admin_abuse/loot/victory",
+        "stream": true
+      }
+    ]
+  }
+}

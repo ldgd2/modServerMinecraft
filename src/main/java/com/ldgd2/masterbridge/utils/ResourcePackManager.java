@@ -34,6 +34,19 @@ public class ResourcePackManager {
             }
         }
         
+        // Ensure README exists
+        File readme = new File(sourceDir, "README.txt");
+        if (!readme.exists()) {
+             try (java.io.FileWriter fw = new java.io.FileWriter(readme)) {
+                 fw.write("=== MasterBridge Custom Skins ===\n");
+                 fw.write("Coloca tu skin (archivo .png) en esta carpeta.\n");
+                 fw.write("Ejemplo: mi_skin.png\n");
+                 fw.write("El mod seleccionará una skin aleatoria de esta carpeta para el Administrator NPC.\n");
+             } catch (IOException e) {
+                 e.printStackTrace();
+             }
+        }
+        
         regeneratePack(port);
     }
 

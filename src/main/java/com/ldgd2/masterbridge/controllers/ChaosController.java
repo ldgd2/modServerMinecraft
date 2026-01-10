@@ -110,4 +110,102 @@ public class ChaosController {
         }
         return def;
     }
+
+    @SuppressWarnings("unchecked")
+    public void handleMinigame(Context ctx) {
+        Map<String, Object> body = (Map<String, Object>) ctx.bodyAsClass(Map.class);
+        
+        String game = (String) body.get("game");
+        Object playersObj = body.get("players");
+        List<String> playerNames = new ArrayList<>();
+        
+        if (playersObj instanceof List) {
+            playerNames = (List<String>) playersObj;
+        } else if (playersObj instanceof String) {
+            // Support comma separated
+            Collections.addAll(playerNames, ((String) playersObj).split(","));
+        } else {
+             // Default to all? Or error? Let's error for safety in minigames
+             ctx.status(400).json(Collections.singletonMap("error", "Se requiere lista de jugadores"));
+             return;
+        }
+        
+        // Create effective final copy for lambda
+        final List<String> finalPlayerNames = new ArrayList<>(playerNames);
+        
+        serverInstance.execute(() -> {
+            List<ServerPlayerEntity> participants = new ArrayList<>();
+            for(String identifier : finalPlayerNames) {
+                ServerPlayerEntity p = null;
+                // 1. Try UUID
+                try {
+                    java.util.UUID id = java.util.UUID.fromString(identifier.trim());
+                    p = serverInstance.getPlayerManager().getPlayer(id);
+                } catch (IllegalArgumentException ignored) {
+                    // Not a UUID, try name
+                }
+                
+                // 2. Try Name if not found by UUID
+                if (p == null) {
+                    p = serverInstance.getPlayerManager().getPlayer(identifier.trim());
+                }
+                
+                if (p != null) participants.add(p);
+            }
+            
+            if (participants.isEmpty()) {
+                 // ctx is separate thread, can't reply here easily without async waiter, 
+                 // but we can just log or ignore.
+                 return; 
+            }
+            
+            ServerPlayerEntity host = participants.get(0); // First player is host/anchor
+            
+            switch(game.toLowerCase()) {
+                case "rising_lava":
+                case "lava":
+                    com.ldgd2.masterbridge.events.RisingLavaManager.startEvent(host, participants);
+                    break;
+                case "musical_minecarts":
+                case "minecarts":
+                     com.ldgd2.masterbridge.events.MusicalMinecartsManager.startEvent(host, participants);
+                     break;
+                case "block_party":
+                case "blockparty":
+                     com.ldgd2.masterbridge.events.BlockPartyManager.startEvent(host, participants);
+                     break;
+                case "tnt_run":
+                case "tntrun":
+                     com.ldgd2.masterbridge.events.TNTRunManager.startEvent(host, participants);
+                     break;
+                case "bridge_wars":
+                case "bridgewars":
+                     com.ldgd2.masterbridge.events.BridgeWarsManager.startEvent(host, participants);
+                     break;
+                case "red_light":
+                case "redlight":
+                     com.ldgd2.masterbridge.events.RedLightGreenLightManager.startEvent(host, participants);
+                     break;
+                case "dragon_escape":
+                case "dragonescape":
+                     com.ldgd2.masterbridge.events.DragonEscapeManager.startEvent(host, participants);
+                     break;
+                case "simon_says":
+                case "simon":
+                     com.ldgd2.masterbridge.events.SimonSaysManager.startEvent(host, participants);
+                     break;
+                case "minefield":
+                     com.ldgd2.masterbridge.events.MinefieldManager.startEvent(host, participants);
+                     break;
+                default:
+                    // Maybe it's a cinematic event being passed as game?
+                    // Allow cinematic events too via this endpoint for group targeting
+                    // Dispatch to Cinematic Director if simple event
+                    com.ldgd2.masterbridge.controllers.CinematicDirector.playEventCinematic(game, host, 5, 5, false, finalPlayerNames);
+                    break;
+            }
+        });
+        
+        ctx.json(Collections.singletonMap("status", "Minijuego iniciado (si jugadores válidos found)"));
+    }
 }

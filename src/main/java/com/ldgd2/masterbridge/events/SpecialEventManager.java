@@ -3,7 +3,7 @@ package com.ldgd2.masterbridge.events;
 import com.ldgd2.masterbridge.generators.ArenaArchitect;
 import com.ldgd2.masterbridge.utils.InventoryManager;
 import net.minecraft.entity.EntityType;
-import net.minecraft.entity.mob.VindicatorEntity;
+
 import net.minecraft.entity.mob.ZombieEntity;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
@@ -22,6 +22,7 @@ public class SpecialEventManager {
 
     private static final AtomicBoolean active = new AtomicBoolean(false);
     private static volatile BlockPos lastArenaCenter = null;
+    private static final List<ServerPlayerEntity> currentParticipants = java.util.Collections.synchronizedList(new ArrayList<>());
 
     public static boolean isEventActive() {
         return active.get();
@@ -46,6 +47,11 @@ public class SpecialEventManager {
         // Separar Espectadores (Participantes que NO son luchadores)
         List<ServerPlayerEntity> spectators = new ArrayList<>(participants);
         spectators.removeAll(fighters);
+        
+        synchronized(currentParticipants) {
+            currentParticipants.clear();
+            currentParticipants.addAll(participants);
+        }
 
         // 1. Mover Espectadores a las Gradas
         for (ServerPlayerEntity spec : spectators) {
@@ -211,7 +217,9 @@ public class SpecialEventManager {
         } else {
             // Asumir PvE (Waves)
             int waves = 5;
-            try { waves = Integer.parseInt(modeArg); } catch (NumberFormatException e) { waves = 5; } // Default 5 oleadas
+            if (!modeArg.equalsIgnoreCase("pve")) {
+                 try { waves = Integer.parseInt(modeArg); } catch (NumberFormatException e) { waves = 5; }
+            }
             startPvEMode(world, arenaPos, fighters, waves, admin, trollMode, schizoTargets);
         }
     }
@@ -260,78 +268,85 @@ public class SpecialEventManager {
 
     private static void monitorPvPEnd(ServerWorld world, List<ServerPlayerEntity> allParticipants, List<ServerPlayerEntity> fighters, boolean trollMode, List<String> schizoTargets) {
          new Thread(() -> {
-            boolean fighting = true;
-            while(fighting) {
+            // Wait a bit before starting monitoring to allow game to settle
+            try { Thread.sleep(2000); } catch (Exception e) {}
+             
+            final AtomicBoolean fighting = new AtomicBoolean(true);
+            
+            while(fighting.get() && active.get()) {
                 try { Thread.sleep(1000); } catch (Exception e) {}
                 
-                if (!active.get()) return;
-                
-                // TROLL TICK (Added for PvP)
-                if ((trollMode || (schizoTargets != null && !schizoTargets.isEmpty())) && Math.random() < 0.1) {
-                     world.getServer().execute(() -> {
-                        // Troll
-                        if (trollMode && Math.random() < 0.3) {
-                             // Only target fighters who are alive
-                             List<ServerPlayerEntity> targets = fighters.stream().filter(p -> p.isAlive() && !p.isSpectator()).toList();
-                             if (!targets.isEmpty()) {
-                                 ServerPlayerEntity target = targets.get((int)(Math.random() * targets.size()));
-                                 com.ldgd2.masterbridge.troll.TrollManager.getInstance().triggerRandomTroll(target);
-                             }
-                        }
-                        // Schizo
-                        if (schizoTargets != null && !schizoTargets.isEmpty() && Math.random() < 0.4) {
-                             List<ServerPlayerEntity> targets = fighters.stream().filter(p -> p.isAlive() && !p.isSpectator()).toList();
-                             for (ServerPlayerEntity p : targets) {
-                                  if (schizoTargets.contains("all") || schizoTargets.contains(p.getName().getString())) {
-                                       com.ldgd2.masterbridge.troll.TrollManager.getInstance().spawnSchizoMob(p);
-                                       break; 
-                                  }
-                             }
-                        }
-                     });
-                     // Tick Manager
-                     world.getServer().execute(() -> com.ldgd2.masterbridge.troll.TrollManager.getInstance().tick());
-                }
+                if (!active.get()) break;
 
-                // Enforce Spectator for Dead Players
+                // Move ALL logic to Server Thread to prevent concurrent modification exceptions and crashes
                 world.getServer().execute(() -> {
-                    for (ServerPlayerEntity p : fighters) {
+                     if (!active.get()) {
+                         fighting.set(false);
+                         return;
+                     }
+
+                     // 1. TROLL TICK
+                     if ((trollMode || (schizoTargets != null && !schizoTargets.isEmpty())) && Math.random() < 0.1) {
+                        try {
+                            if (trollMode && Math.random() < 0.3) {
+                                List<ServerPlayerEntity> targets = fighters.stream().filter(p -> p.isAlive() && !p.isSpectator()).toList();
+                                if (!targets.isEmpty()) {
+                                    ServerPlayerEntity target = targets.get((int)(Math.random() * targets.size()));
+                                    com.ldgd2.masterbridge.troll.TrollManager.getInstance().triggerRandomTroll(target);
+                                }
+                            }
+                            if (schizoTargets != null && !schizoTargets.isEmpty() && Math.random() < 0.4) {
+                                List<ServerPlayerEntity> targets = fighters.stream().filter(p -> p.isAlive() && !p.isSpectator()).toList();
+                                for (ServerPlayerEntity p : targets) {
+                                    if (schizoTargets.contains("all") || schizoTargets.contains(p.getName().getString())) {
+                                        com.ldgd2.masterbridge.troll.TrollManager.getInstance().spawnSchizoMob(p);
+                                        break; 
+                                    }
+                                }
+                            }
+                        } catch (Exception e) { e.printStackTrace(); }
+                        com.ldgd2.masterbridge.troll.TrollManager.getInstance().tick();
+                     }
+
+                     // 2. Enforce Spectator for Dead Players
+                     for (ServerPlayerEntity p : fighters) {
                          if (!p.isSpectator() && (p.isDead() || p.getHealth() <= 0)) {
                              p.changeGameMode(GameMode.SPECTATOR);
                              p.sendMessage(Text.literal("Has sido eliminado. Modo Espectador.").formatted(Formatting.RED), false);
                          }
-                    }
-                });
+                     }
 
-                List<ServerPlayerEntity> alive = fighters.stream().filter(p -> p.isAlive() && !p.isSpectator()).toList();
-                
-                if (alive.size() <= 1) {
-                    fighting = false;
-                    world.getServer().execute(() -> {
-                        ServerPlayerEntity winner = alive.isEmpty() ? null : alive.get(0);
-                        String winMsg = (winner != null) ? "¡GANADOR: " + winner.getName().getString() + "!" : "¡EMPATE!";
-                        world.getServer().getPlayerManager().broadcast(Text.literal("🏆 " + winMsg).formatted(Formatting.GOLD, Formatting.BOLD), false);
-                        
-                        // Premios y Loot Room
-                        if (winner != null) {
-                             com.ldgd2.masterbridge.utils.RewardManager.generateRewardsForGroup(world, List.of(winner));
-                             
-                             // Send Winner to Loot Room
-                             com.ldgd2.masterbridge.events.LootRoomManager.generateAndTeleport(world, lastArenaCenter, List.of(winner), () -> {
-                                 cleanupArena(world);
-                             });
-                             
-                             // Handle Losers AND Spectators (Everyone except winner)
-                             List<ServerPlayerEntity> others = new ArrayList<>(allParticipants);
-                             others.remove(winner);
-                             endEvent(world, others, true);
-                             
-                        } else {
-                             // Tie or everyone died, reset all
-                             endEvent(world, allParticipants, true);
-                        }
-                    });
-                }
+                     // 3. Check Win Condition
+                     // Safe strictly on server thread
+                     List<ServerPlayerEntity> alive = fighters.stream().filter(p -> p.isAlive() && !p.isSpectator()).toList();
+                     
+                     if (alive.size() <= 1) {
+                         fighting.set(false); // Stop the loop
+                         
+                         ServerPlayerEntity winner = alive.isEmpty() ? null : alive.get(0);
+                         String winMsg = (winner != null) ? "¡GANADOR: " + winner.getName().getString() + "!" : "¡EMPATE!";
+                         world.getServer().getPlayerManager().broadcast(Text.literal("🏆 " + winMsg).formatted(Formatting.GOLD, Formatting.BOLD), false);
+                         
+                         // Premios y Loot Room
+                         if (winner != null) {
+                              com.ldgd2.masterbridge.utils.RewardManager.generateRewardsForGroup(world, List.of(winner));
+                              
+                              // Send Winner to Loot Room
+                              com.ldgd2.masterbridge.events.LootRoomManager.generateAndTeleport(world, lastArenaCenter, List.of(winner), () -> {
+                                  cleanupArena(world);
+                              });
+                              
+                              // Handle Losers AND Spectators (Everyone except winner)
+                              List<ServerPlayerEntity> others = new ArrayList<>(allParticipants);
+                              others.remove(winner);
+                              endEvent(world, others, true);
+                              
+                         } else {
+                              // Tie or everyone died, reset all
+                              endEvent(world, allParticipants, true);
+                         }
+                     }
+                });
             }
          }).start();
     }
@@ -352,14 +367,47 @@ public class SpecialEventManager {
     }
 
     public static void stopEvent(ServerWorld world) {
-        if (active.getAndSet(false)) {
-             cleanupArena(world);
-        }
+        stopEvent(); // Delegate to main stop logic
     }
 
     public static void stopEvent() {
-         active.set(false);
-         // Rely on manual cleanup or endEvent
+        if (active.getAndSet(false)) {
+            // Restore all tracked participants
+            synchronized(currentParticipants) {
+                if (!currentParticipants.isEmpty()) {
+                     // Check if world is null from first participant
+                    ServerWorld world = (ServerWorld) currentParticipants.get(0).getWorld();
+                    
+                    for (ServerPlayerEntity p : currentParticipants) {
+                        if (p.isDisconnected()) continue;
+                        
+                        p.changeGameMode(GameMode.SURVIVAL);
+                        p.removeStatusEffect(net.minecraft.entity.effect.StatusEffects.SLOWNESS);
+                        p.removeStatusEffect(net.minecraft.entity.effect.StatusEffects.MINING_FATIGUE);
+                        p.removeStatusEffect(net.minecraft.entity.effect.StatusEffects.BLINDNESS);
+                        p.removeStatusEffect(net.minecraft.entity.effect.StatusEffects.DARKNESS);
+                        p.getInventory().clear(); // Safety clear before restore if verified? Or just restore.
+                        // Ideally we should restore inventory here if we saved it! 
+                        // But verifying if they were in PvP or PvE is hard without state. 
+                        // Safe bet: If they have no items, try restore.
+                        if (p.getInventory().isEmpty()) {
+                             InventoryManager.restoreInventory(p);
+                        }
+
+                        // Teleport to safe ground
+                        BlockPos safe = world.getTopPosition(net.minecraft.world.Heightmap.Type.MOTION_BLOCKING, new BlockPos((int)p.getX(), 0, (int)p.getZ()));
+                        if (safe.getY() < 60) safe = safe.withY(70); // Fallback
+                        p.teleport(world, p.getX(), safe.getY() + 1, p.getZ(), p.getYaw(), 0);
+                        
+                        p.sendMessage(Text.literal("⚠ Evento cancelado forzosamente.").formatted(Formatting.YELLOW), false);
+                    }
+                    currentParticipants.clear();
+                    
+                    // Cleanup structures
+                    cleanupArena(world);
+                }
+            }
+        }
     }
 
     private static void endEvent(ServerWorld world, List<ServerPlayerEntity> fighters, boolean isPvP) {
@@ -376,28 +424,25 @@ public class SpecialEventManager {
             f.teleport(world, f.getX(), safe.getY() + 1, f.getZ(), f.getYaw(), 0);
         });
         
+        synchronized(currentParticipants) {
+            currentParticipants.clear();
+        }
+        
         cleanupArena(world);
     }
     
     private static void cleanupArena(ServerWorld world) {
-        if (lastArenaCenter != null) {
+        if (lastArenaCenter != null && world != null) {
              ArenaArchitect.clearArena(world, lastArenaCenter, 35); 
              
-             // Remove mobs, custom entities AND the Administrator NPC
-             net.minecraft.util.math.Box box = new net.minecraft.util.math.Box(lastArenaCenter).expand(40, 40, 40);
+             // Remove ALL non-player entities in the zone (Aggressive Cleanup)
+             net.minecraft.util.math.Box box = new net.minecraft.util.math.Box(lastArenaCenter).expand(50, 50, 50);
              List<net.minecraft.entity.Entity> nearby = world.getOtherEntities(null, box);
              
              for (net.minecraft.entity.Entity e : nearby) {
-                 // Check if it's our admin
-                 if (e.getCustomName() != null && e.getCustomName().getString().equals("Administrator")) {
-                     e.discard();
-                     continue;
+                 if (!(e instanceof ServerPlayerEntity)) {
+                     e.discard(); // Bye bye everything else (mobs, items, text displays, dropped items)
                  }
-                 
-                 if (e.getType() == EntityType.VEX || e.getType() == EntityType.EVOKER_FANGS || e instanceof net.minecraft.entity.mob.Monster) {
-                     e.discard();
-                 }
-                 if (e.getType() == EntityType.ITEM) e.discard();
              }
              
              lastArenaCenter = null;

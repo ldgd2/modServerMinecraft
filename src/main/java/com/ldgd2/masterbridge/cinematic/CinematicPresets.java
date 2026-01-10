@@ -1,5 +1,4 @@
 package com.ldgd2.masterbridge.cinematic;
-
 import com.ldgd2.masterbridge.cinematic.effects.*;
 import com.ldgd2.masterbridge.cinematic.math.EasingFunction;
 import net.minecraft.entity.Entity;

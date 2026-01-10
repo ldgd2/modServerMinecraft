@@ -67,45 +67,71 @@ public class CinematicDirector {
 
     // --- ENRUTADOR DE CINEMÁTICAS ---
     public static void playEventCinematic(String type, ServerPlayerEntity player, int difficulty) {
-        playEventCinematic(type, player, difficulty, 5, false, java.util.Collections.emptyList());
+        playEventCinematic(type, java.util.Collections.singletonList(player), difficulty, 5, false, java.util.Collections.emptyList());
     }
     
     public static void playEventCinematic(String type, ServerPlayerEntity player, int difficulty, int waves) {
-        playEventCinematic(type, player, difficulty, waves, false, java.util.Collections.emptyList());
+        playEventCinematic(type, java.util.Collections.singletonList(player), difficulty, waves, false, java.util.Collections.emptyList());
     }
 
-    public static void playEventCinematic(String type, ServerPlayerEntity player, int difficulty, int waves, boolean trollMode, java.util.List<String> schizoTargets) {
+    public static void playEventCinematic(String type, ServerPlayerEntity host, int difficulty, int waves, boolean trollMode, java.util.List<String> participantsNames) {
+        // Resolve names to entities
+        List<ServerPlayerEntity> participants = new java.util.ArrayList<>();
+        if (participantsNames == null || participantsNames.isEmpty()) {
+            participants.add(host);
+        } else {
+             for(String name : participantsNames) {
+                 ServerPlayerEntity p = host.getServer().getPlayerManager().getPlayer(name);
+                 if (p != null) participants.add(p);
+             }
+             // Ensure host is in if list was provided but didn't include host explicitly? 
+             // Usually better to trust the list. If list empty effectively, add host.
+             if (participants.isEmpty()) participants.add(host);
+        }
+        playEventCinematic(type, participants, difficulty, waves, trollMode, java.util.Collections.emptyList());
+    }
+
+    public static void playEventCinematic(String type, List<ServerPlayerEntity> participants, int difficulty, int waves, boolean trollMode, java.util.List<String> schizoTargets) {
         if (isCinematicRunning.get()) {
-            player.sendMessage(Text.literal("Ya hay una escena en curso.").formatted(Formatting.RED), false);
+            // Notify just the host or first player
+            if (!participants.isEmpty()) participants.get(0).sendMessage(Text.literal("Ya hay una escena en curso.").formatted(Formatting.RED), false);
             return;
         }
+        
+        if (participants == null || participants.isEmpty()) return;
+        
         isCinematicRunning.set(true);
         currentCinematicName = type;
+        
+        ServerPlayerEntity host = participants.get(0);
 
         new Thread(() -> {
             try {
                 if (!isCinematicRunning.get()) return; 
-                player.getServer().execute(() -> {
-                    player.sendMessage(Text.literal("🎬 Cargando escena...").formatted(Formatting.GRAY), true);
-                    player.playSound(SoundEvents.UI_TOAST_IN, 1f, 1f);
+                host.getServer().execute(() -> {
+                    Text loadingDetails = Text.literal("🎬 Cargando escena para " + participants.size() + " jugadores...").formatted(Formatting.GRAY);
+                    for(ServerPlayerEntity p : participants) {
+                        p.sendMessage(loadingDetails, true);
+                        p.playSound(SoundEvents.UI_TOAST_IN, 1f, 1f);
+                    }
                 });
                 
                 // DELEGATE TO CHOREOGRAPHY CLASS
                 // DELEGATE TO CHOREOGRAPHY CLASS VIA REFLECTION TO AVOID CIRCULAR DEPENDENCY
                 try {
                     Class<?> scenesClass = Class.forName("com.ldgd2.masterbridge.cinematic.CinematicScenes");
-                    // Update reflection signature: String, ServerPlayerEntity, int, int, boolean, List
-                    java.lang.reflect.Method playMethod = scenesClass.getMethod("playScene", String.class, ServerPlayerEntity.class, int.class, int.class, boolean.class, java.util.List.class);
-                    playMethod.invoke(null, type, player, difficulty, waves, trollMode, schizoTargets);
+                    // Update reflection signature: String, List, int, int, boolean, List
+                    java.lang.reflect.Method playMethod = scenesClass.getMethod("playScene", String.class, List.class, int.class, int.class, boolean.class, java.util.List.class);
+                    playMethod.invoke(null, type, participants, difficulty, waves, trollMode, schizoTargets);
                 } catch (Exception e) {
-                    player.sendMessage(Text.literal("Error launching scene: " + e.getMessage()).formatted(Formatting.RED), false);
+                    host.sendMessage(Text.literal("Error launching scene: " + e.getMessage()).formatted(Formatting.RED), false);
                     e.printStackTrace();
-                    stopCurrentEvent(player);
+                    stopCurrentEvent(host);
                 }
                 
             } catch (Exception e) {
                 e.printStackTrace();
-                stopCurrentEvent(player);
+                stopCurrentEvent(host);
             }
         }).start();
     }
